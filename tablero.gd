@@ -19,6 +19,28 @@ const MARGEN_VERTICAL_MIN = 20.0
 const RUTA_GUARDADO = "user://progreso.cfg"
 const NOMBRE_JUEGO = "PUZZLE COSMOPOP"
 
+# Encuadre de miniaturas en la galería por número de imagen (1..16).
+# Niveles 1-16 (3x3) y 17-32 (4x4) comparten el mismo encuadre.
+const ENFOQUE_TARJETA_DEFAULT = {"zoom": 1.6, "centro": Vector2(0.5, 0.45)}
+const ENFOQUE_TARJETAS = {
+	1: {"zoom": 1.6, "centro": Vector2(0.5, 0.45)},
+	2: {"zoom": 1.6, "centro": Vector2(0.5, 0.45)},
+	3: {"zoom": 1.6, "centro": Vector2(0.5, 0.45)},
+	4: {"zoom": 1.6, "centro": Vector2(0.5, 0.45)},
+	5: {"zoom": 1.6, "centro": Vector2(0.5, 0.45)},
+	6: {"zoom": 1.6, "centro": Vector2(0.5, 0.45)},
+	7: {"zoom": 1.6, "centro": Vector2(0.5, 0.45)},
+	8: {"zoom": 1.6, "centro": Vector2(0.5, 0.45)},
+	9: {"zoom": 1.6, "centro": Vector2(0.5, 0.45)},
+	10: {"zoom": 1.6, "centro": Vector2(0.5, 0.45)},
+	11: {"zoom": 1.6, "centro": Vector2(0.5, 0.45)},
+	12: {"zoom": 1.6, "centro": Vector2(0.5, 0.45)},
+	13: {"zoom": 1.6, "centro": Vector2(0.5, 0.45)},
+	14: {"zoom": 1.6, "centro": Vector2(0.5, 0.45)},
+	15: {"zoom": 1.6, "centro": Vector2(0.5, 0.45)},
+	16: {"zoom": 1.6, "centro": Vector2(0.5, 0.45)},
+}
+
 var niveles = []
 var nivel_actual = 0
 var completados = {}
@@ -120,10 +142,10 @@ func construir_niveles():
 	niveles.clear()
 	# Niveles 1 al 16: modo 3x3
 	for i in range(1, 17):
-		niveles.append({"img": buscar_imagen(i), "grid": 3})
+		niveles.append({"img": buscar_imagen(i), "img_num": i, "grid": 3})
 	# Niveles 17 al 32: mismas 16 imágenes en modo 4x4
 	for i in range(1, 17):
-		niveles.append({"img": buscar_imagen(i), "grid": 4})
+		niveles.append({"img": buscar_imagen(i), "img_num": i, "grid": 4})
 
 func _process(delta):
 	tiempo_anim += delta
@@ -501,6 +523,27 @@ func agregar_icono_candado(padre: Control):
 	ranura.add_theme_stylebox_override("panel", st_ranura)
 	cuerpo.add_child(ranura)
 
+func crear_miniatura_tarjeta(ruta_img: String, img_num: int) -> Texture2D:
+	if not ResourceLoader.exists(ruta_img):
+		return null
+	var tex = load(ruta_img) as Texture2D
+	if tex == null:
+		return null
+	var cfg = ENFOQUE_TARJETAS.get(img_num, ENFOQUE_TARJETA_DEFAULT)
+	var zoom = maxf(1.0, float(cfg.get("zoom", ENFOQUE_TARJETA_DEFAULT["zoom"])))
+	var centro: Vector2 = cfg.get("centro", ENFOQUE_TARJETA_DEFAULT["centro"])
+	var w = float(tex.get_width())
+	var h = float(tex.get_height())
+	var lado = minf(w, h) / zoom
+	var rx = clampf(centro.x * w - lado / 2.0, 0.0, maxf(0.0, w - lado))
+	var ry = clampf(centro.y * h - lado / 2.0, 0.0, maxf(0.0, h - lado))
+
+	var atlas = AtlasTexture.new()
+	atlas.atlas = tex
+	atlas.region = Rect2(rx, ry, lado, lado)
+	atlas.filter_clip = true
+	return atlas
+
 func actualizar_selector_niveles():
 	for hijo in capa_niveles.get_children():
 		hijo.queue_free()
@@ -571,8 +614,8 @@ func actualizar_selector_niveles():
 
 		if completado:
 			var btn = TextureButton.new()
-			if ResourceLoader.exists(datos["img"]):
-				btn.texture_normal = load(datos["img"])
+			btn.texture_normal = crear_miniatura_tarjeta(datos["img"], datos["img_num"])
+			btn.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 			btn.ignore_texture_size = true
 			btn.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_COVERED
 			btn.size = Vector2(tam_card, tam_card)
