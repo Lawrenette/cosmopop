@@ -379,7 +379,7 @@ func crear_menu():
 	aplicar_estilo_pastel(btn_jugar, "#ffb4d8", "#ffcce6", "#e084b2", 30)
 	agregar_brillo_burbuja(btn_jugar)
 	agregar_efecto_pop(btn_jugar)
-	btn_jugar.pressed.connect(func(): iniciar_nivel(nivel_actual))
+	btn_jugar.pressed.connect(_al_presionar_jugar)
 	capa_menu.add_child(btn_jugar)
 
 	btn_niveles_menu = Button.new()
@@ -801,9 +801,19 @@ func mostrar_menu():
 	capa_niveles.visible = false
 	capa_juego.visible = false
 
-func mostrar_niveles():
+func _al_presionar_jugar():
+	for i in range(niveles.size()):
+		if not completados.has(i):
+			iniciar_nivel(i)
+			return
+	mostrar_niveles(0)
+
+func mostrar_niveles(pagina_forzada: int = -1):
 	estado = "NIVELES"
-	pagina_actual = int(nivel_actual / NIVELES_POR_PAGINA)
+	if pagina_forzada >= 0:
+		pagina_actual = pagina_forzada
+	else:
+		pagina_actual = int(nivel_actual / NIVELES_POR_PAGINA)
 	actualizar_selector_niveles()
 	capa_menu.visible = false
 	capa_niveles.visible = true
