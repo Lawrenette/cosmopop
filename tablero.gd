@@ -18,6 +18,8 @@ const BOTON_SIG_EXTRA = 10.0
 const MARGEN_VERTICAL_MIN = 20.0
 const RUTA_GUARDADO = "user://progreso.cfg"
 const NOMBRE_JUEGO = "PUZZLE COSMOPOP"
+const RUTA_CURSOR = "res://img/cursor-48.png"
+const CURSOR_HOTSPOT = Vector2(3, 2)
 
 # Encuadre de miniaturas en la galería por número de imagen (1..16).
 # Niveles 1-16 (3x3) y 17-32 (4x4) comparten el mismo encuadre.
@@ -116,6 +118,7 @@ func t(clave: String) -> String:
 	return TEXTOS[idioma][clave]
 
 func _ready():
+	configurar_cursor()
 	cargar_progreso()
 	construir_niveles()
 	preparar_fuente()
@@ -135,6 +138,21 @@ func _ready():
 	crear_boton_sonido()
 	actualizar_textos()
 	mostrar_menu()
+
+func configurar_cursor():
+	if not ResourceLoader.exists(RUTA_CURSOR):
+		return
+	var tex = load(RUTA_CURSOR)
+	if tex == null:
+		return
+	for shape in [
+		Input.CURSOR_ARROW,
+		Input.CURSOR_POINTING_HAND,
+		Input.CURSOR_MOVE,
+		Input.CURSOR_DRAG,
+		Input.CURSOR_CAN_DROP,
+	]:
+		Input.set_custom_mouse_cursor(tex, shape, CURSOR_HOTSPOT)
 
 func buscar_imagen(num: int) -> String:
 	for ext in ["jpeg", "jpg", "png"]:
