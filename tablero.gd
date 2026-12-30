@@ -58,6 +58,7 @@ const TEXTOS = {
 		"siguiente": "Siguiente  ➜",
 		"nivel": "Nivel %d %s",
 		"pagina": "Página %d / %d",
+		"salir": "Salir",
 	},
 	"en": {
 		"jugar": "Play",
@@ -70,6 +71,7 @@ const TEXTOS = {
 		"siguiente": "Next  ➜",
 		"nivel": "Level %d %s",
 		"pagina": "Page %d / %d",
+		"salir": "Quit",
 	}
 }
 
@@ -104,6 +106,7 @@ var btn_jugar: Button
 var btn_niveles_menu: Button
 var btn_es: Button
 var btn_en: Button
+var btn_salir: Button
 var btn_volver_niveles: Button
 var btn_revolver: Button
 var boton_siguiente: Button
@@ -375,6 +378,7 @@ func actualizar_textos():
 	btn_revolver.text = t("revolver")
 	btn_vista.text = t("vista")
 	boton_siguiente.text = t("siguiente")
+	btn_salir.text = t("salir")
 	actualizar_titulo_nivel()
 
 	if idioma == "es":
@@ -625,6 +629,19 @@ func crear_menu():
 	agregar_efecto_pop(btn_en)
 	btn_en.pressed.connect(func(): cambiar_idioma("en"))
 	capa_menu.add_child(btn_en)
+
+	# Botón Salir (esquina inferior derecha, solo escritorio)
+	btn_salir = Button.new()
+	btn_salir.size = Vector2(114, 46)
+	btn_salir.position = Vector2(pantalla.x - btn_salir.size.x - 24.0, pantalla.y - btn_salir.size.y - 24.0)
+	btn_salir.add_theme_font_size_override("font_size", 17)
+	aplicar_estilo_pastel(btn_salir, "#d8b4ff", "#e8d2ff", "#a87fd4", 22)
+	agregar_brillo_burbuja(btn_salir)
+	agregar_efecto_pop(btn_salir)
+	btn_salir.pressed.connect(func(): get_tree().quit())
+	if OS.has_feature("web"):
+		btn_salir.visible = false
+	capa_menu.add_child(btn_salir)
 
 # --- 2. SELECTOR DE NIVELES ---
 func crear_selector_niveles():
