@@ -94,6 +94,7 @@ var tiempo_anim = 0.0
 var titulo_base_y = 0.0
 var burbujas = []
 var estrellitas = []
+var estrellitas_niveles = []
 
 var capa_menu: Control
 var capa_niveles: Control
@@ -170,36 +171,44 @@ func construir_niveles():
 	for i in range(1, 17):
 		niveles.append({"img": buscar_imagen(i), "img_num": i, "grid": 4})
 
+func animar_estrellitas(lista: Array):
+	for s in lista:
+		var nodo: Node2D = s["nodo"]
+		if not is_instance_valid(nodo):
+			continue
+		nodo.modulate.a = 1.0
+		if s["tipo"] == "punto":
+			var esc_fija: float = s["escala"]
+			nodo.scale = Vector2(esc_fija, esc_fija)
+		else:
+			var esc = s["escala"] * (1.0 + 0.14 * sin(tiempo_anim * s["vel"] + s["fase"]))
+			nodo.scale = Vector2(esc, esc)
+
 func _process(delta):
 	tiempo_anim += delta
-	if capa_menu == null or not capa_menu.visible:
-		return
+	if capa_menu != null and capa_menu.visible:
+		# Título flotando suavemente con ola por letra
+		if contenedor_titulo != null:
+			contenedor_titulo.position.y = titulo_base_y + sin(tiempo_anim * 1.4) * 3.0
+		for l in letras_titulo:
+			var nodo: Control = l["nodo"]
+			nodo.position.y = l["base_y"] + sin(tiempo_anim * 2.4 + l["fase"]) * 5.0
+		if decoracion_titulo != null:
+			decoracion_titulo.queue_redraw()
 
-	# Título flotando suavemente con ola por letra
-	if contenedor_titulo != null:
-		contenedor_titulo.position.y = titulo_base_y + sin(tiempo_anim * 1.4) * 3.0
-	for l in letras_titulo:
-		var nodo: Control = l["nodo"]
-		nodo.position.y = l["base_y"] + sin(tiempo_anim * 2.4 + l["fase"]) * 5.0
-	if decoracion_titulo != null:
-		decoracion_titulo.queue_redraw()
+		# Burbujas subiendo y balanceándose
+		for b in burbujas:
+			var nodo: Panel = b["nodo"]
+			nodo.position.y -= b["vel"] * delta
+			nodo.position.x = b["base_x"] + sin(tiempo_anim * b["sway"] + b["fase"]) * b["amp"]
+			if nodo.position.y < -nodo.size.y - 12.0:
+				nodo.position.y = pantalla.y + randf_range(10.0, 60.0)
+				b["base_x"] = randf_range(20.0, pantalla.x - nodo.size.x - 20.0)
 
-	# Burbujas subiendo y balanceándose
-	for b in burbujas:
-		var nodo: Panel = b["nodo"]
-		nodo.position.y -= b["vel"] * delta
-		nodo.position.x = b["base_x"] + sin(tiempo_anim * b["sway"] + b["fase"]) * b["amp"]
-		if nodo.position.y < -nodo.size.y - 12.0:
-			nodo.position.y = pantalla.y + randf_range(10.0, 60.0)
-			b["base_x"] = randf_range(20.0, pantalla.x - nodo.size.x - 20.0)
-
-	# Estrellitas titilando
-	for s in estrellitas:
-		var nodo: Label = s["nodo"]
-		var pulso = 0.5 + 0.5 * sin(tiempo_anim * s["vel"] + s["fase"])
-		nodo.modulate.a = lerp(0.35, 1.0, pulso)
-		var esc = s["escala"] * lerp(0.8, 1.18, pulso)
-		nodo.scale = Vector2(esc, esc)
+		# Estrellitas titilando
+		animar_estrellitas(estrellitas)
+	elif capa_niveles != null and capa_niveles.visible:
+		animar_estrellitas(estrellitas_niveles)
 
 # --- FUENTE ---
 func preparar_fuente():
@@ -251,6 +260,49 @@ func crear_fondo_degradado(padre: Control):
 	fondo.material = mat
 	padre.add_child(fondo)
 
+func cerrar_poligono(pts: PackedVector2Array) -> PackedVector2Array:
+	var cerrado = PackedVector2Array(pts)
+	if pts.size() > 0:
+		cerrado.append(pts[0])
+	return cerrado
+
+func crear_poligono_estrella5(radio_ext: float, radio_int: float) -> PackedVector2Array:
+	var pts = PackedVector2Array()
+	for i in range(10):
+		var ang = -PI / 2.0 + float(i) * PI / 5.0
+		var r = radio_ext if i % 2 == 0 else radio_int
+		pts.append(Vector2(cos(ang) * r, sin(ang) * r))
+	return pts
+
+func _dibujar_estrellita_vector(nodo: Node2D, tipo: String, radio: float, col: Color):
+	if tipo == "estrella4":
+		var pts = crear_poligono_estrella(radio, radio * 0.34)
+		nodo.draw_colored_polygon(pts, col)
+		nodo.draw_polyline(cerrar_poligono(pts), col, 1.0, true)
+	elif tipo == "destello4":
+		var pts = crear_poligono_estrella(radio, radio * 0.32)
+		nodo.draw_polyline(cerrar_poligono(pts), col, 1.6, true)
+	elif tipo == "estrella5":
+		var pts = crear_poligono_estrella5(radio, radio * 0.44)
+		nodo.draw_colored_polygon(pts, col)
+		nodo.draw_polyline(cerrar_poligono(pts), col, 1.0, true)
+	else:
+		var r_pto = maxf(2.2, radio * 0.34)
+		var pts = PackedVector2Array()
+		for i in range(20):
+			var ang = TAU * float(i) / 20.0
+			pts.append(Vector2(cos(ang) * r_pto, sin(ang) * r_pto))
+		nodo.draw_colored_polygon(pts, col)
+		nodo.draw_polyline(cerrar_poligono(pts), col, 1.0, true)
+
+func crear_nodo_estrellita(padre: Node, tipo: String, pos: Vector2, radio: float, col: Color) -> Node2D:
+	var nodo = Node2D.new()
+	nodo.position = pos
+	nodo.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	nodo.draw.connect(_dibujar_estrellita_vector.bind(nodo, tipo, radio, col))
+	padre.add_child(nodo)
+	return nodo
+
 func crear_decoracion_menu(padre: Control):
 	var colores_burbuja = [
 		Color(1.0, 0.78, 0.90, 0.18),
@@ -301,30 +353,28 @@ func crear_decoracion_menu(padre: Control):
 			"fase": randf_range(0.0, TAU)
 		})
 
-	# Estrellitas y destellos titilando
-	var simbolos = ["✦", "✧", "★", "•"]
+	# Estrellitas y destellos vectoriales (Node2D)
+	var tipos = ["estrella4", "destello4", "estrella5", "punto"]
 	var colores_estrella = [
 		Color("#fff0a6"), Color("#ffb4d8"), Color("#a6f3fe"), Color("#ffffff"), Color("#e0c4ff")
 	]
 	estrellitas.clear()
 	for i in range(26):
-		var lbl = Label.new()
-		lbl.text = simbolos[i % simbolos.size()]
-		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		lbl.size = Vector2(44, 44)
-		lbl.pivot_offset = lbl.size / 2.0
-		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		lbl.position = Vector2(
-			randf_range(24.0, pantalla.x - 68.0),
-			randf_range(24.0, pantalla.y - 68.0)
+		var tipo = tipos[i % tipos.size()]
+		var pos = Vector2(
+			randf_range(36.0, pantalla.x - 36.0),
+			randf_range(36.0, pantalla.y - 36.0)
 		)
-		lbl.add_theme_font_size_override("font_size", int(randf_range(16.0, 30.0)))
-		lbl.add_theme_color_override("font_color", colores_estrella[i % colores_estrella.size()])
-		padre.add_child(lbl)
+		var radio = randf_range(7.5, 13.5)
+		var col = colores_estrella[i % colores_estrella.size()]
+		var nodo = crear_nodo_estrellita(padre, tipo, pos, radio, col)
 		estrellitas.append({
-			"nodo": lbl,
-			"vel": randf_range(1.6, 3.8),
+			"nodo": nodo,
+			"tipo": tipo,
+			"pos": pos,
+			"radio": radio,
+			"color": col,
+			"vel": randf_range(1.2, 2.0),
 			"fase": randf_range(0.0, TAU),
 			"escala": randf_range(0.85, 1.15)
 		})
@@ -458,24 +508,25 @@ func _dibujar_decoracion_titulo():
 	decoracion_titulo.draw_polyline(puntos, Color(1.0, 0.96, 0.985, 0.14), 7.5, true)
 	decoracion_titulo.draw_polyline(puntos, Color(0.92, 0.80, 1.0, 0.30), 2.8, true)
 
-	# 5 estrellitas de 4 puntas alrededor con titileo suave
+	# 5 estrellitas de 4 puntas alrededor con respiración suave
 	var estrellas_cfg = [
-		{"pos": Vector2(cx - 338.0, 96.0), "r": 12.0, "col": Color("#fff0a6"), "vel": 2.4, "fase": 0.2},
-		{"pos": Vector2(cx - 260.0, 42.0), "r": 8.5, "col": Color("#a6f3fe"), "vel": 3.1, "fase": 1.6},
-		{"pos": Vector2(cx + 268.0, 46.0), "r": 11.0, "col": Color("#fff0a6"), "vel": 2.7, "fase": 3.0},
-		{"pos": Vector2(cx + 344.0, 140.0), "r": 12.5, "col": Color("#a6f3fe"), "vel": 2.2, "fase": 4.4},
-		{"pos": Vector2(cx - 190.0, 178.0), "r": 9.0, "col": Color("#fff0a6"), "vel": 2.9, "fase": 5.3},
+		{"pos": Vector2(cx - 338.0, 96.0), "r": 12.0, "col": Color("#fff0a6"), "vel": 1.4, "fase": 0.2},
+		{"pos": Vector2(cx - 260.0, 42.0), "r": 8.5, "col": Color("#a6f3fe"), "vel": 1.8, "fase": 1.6},
+		{"pos": Vector2(cx + 268.0, 46.0), "r": 11.0, "col": Color("#fff0a6"), "vel": 1.55, "fase": 3.0},
+		{"pos": Vector2(cx + 344.0, 140.0), "r": 12.5, "col": Color("#a6f3fe"), "vel": 1.3, "fase": 4.4},
+		{"pos": Vector2(cx - 190.0, 178.0), "r": 9.0, "col": Color("#fff0a6"), "vel": 1.9, "fase": 5.3},
 	]
 	for e in estrellas_cfg:
 		var pulso = 0.5 + 0.5 * sin(tiempo_anim * e["vel"] + e["fase"])
-		var radio = e["r"] * lerp(0.82, 1.16, pulso)
+		var radio = e["r"] * lerp(0.86, 1.14, pulso)
 		var col: Color = e["col"]
-		col.a = lerp(0.45, 0.95, pulso)
+		col.a = 0.9
 		var pts_base = crear_poligono_estrella(radio, radio * 0.34)
 		var pts = PackedVector2Array()
 		for p in pts_base:
 			pts.append(p + e["pos"])
 		decoracion_titulo.draw_colored_polygon(pts, col)
+		decoracion_titulo.draw_polyline(cerrar_poligono(pts), col, 1.0, true)
 
 func crear_titulo_menu():
 	contenedor_titulo = Control.new()
@@ -775,11 +826,111 @@ func crear_miniatura_tarjeta(ruta_img: String, img_num: int) -> Texture2D:
 	atlas.filter_clip = true
 	return atlas
 
+func punto_en_zonas_excluidas(centro: Vector2, tam: Vector2, zonas: Array) -> bool:
+	var radio = maxf(tam.x, tam.y) * 0.5
+	for z in zonas:
+		if (z as Rect2).grow(radio).has_point(centro):
+			return true
+	return false
+
+func agregar_estrellitas_galeria(padre: Control, zonas_excluidas: Array):
+	estrellitas_niveles.clear()
+	var posiciones_usadas: Array[Vector2] = []
+
+	for s in estrellitas:
+		var pos: Vector2 = s["pos"]
+		var radio: float = s["radio"]
+		var tam_est = Vector2(radio * 2.4, radio * 2.4)
+		if punto_en_zonas_excluidas(pos, tam_est, zonas_excluidas):
+			continue
+		var nodo = crear_nodo_estrellita(padre, s["tipo"], pos, radio, s["color"])
+		posiciones_usadas.append(pos)
+		estrellitas_niveles.append({
+			"nodo": nodo,
+			"tipo": s["tipo"],
+			"pos": pos,
+			"radio": radio,
+			"color": s["color"],
+			"vel": s["vel"],
+			"fase": s["fase"],
+			"escala": s["escala"]
+		})
+
+	# Si tras filtrar quedan pocos adornos, completa en los márgenes exteriores libres
+	if estrellitas_niveles.size() < 14:
+		var tipos = ["estrella4", "destello4", "estrella5", "punto"]
+		var colores = [
+			Color("#fff0a6"), Color("#ffb4d8"), Color("#a6f3fe"), Color("#ffffff"), Color("#e0c4ff")
+		]
+		var extras = [
+			Vector2(56.0, 150.0), Vector2(128.0, 240.0), Vector2(48.0, 355.0),
+			Vector2(132.0, 465.0), Vector2(72.0, 575.0),
+			Vector2(pantalla.x - 56.0, 155.0), Vector2(pantalla.x - 130.0, 250.0),
+			Vector2(pantalla.x - 48.0, 365.0), Vector2(pantalla.x - 128.0, 470.0),
+			Vector2(pantalla.x - 72.0, 575.0),
+		]
+		for idx in range(extras.size()):
+			if estrellitas_niveles.size() >= 14:
+				break
+			var pos: Vector2 = extras[idx]
+			var radio = 8.5 + float(idx % 3) * 2.0
+			var tam_extra = Vector2(radio * 2.4, radio * 2.4)
+			if punto_en_zonas_excluidas(pos, tam_extra, zonas_excluidas):
+				continue
+			var muy_cerca = false
+			for p in posiciones_usadas:
+				if p.distance_to(pos) < 52.0:
+					muy_cerca = true
+					break
+			if muy_cerca:
+				continue
+			var tipo = tipos[idx % tipos.size()]
+			var col = colores[idx % colores.size()]
+			var nodo = crear_nodo_estrellita(padre, tipo, pos, radio, col)
+			posiciones_usadas.append(pos)
+			estrellitas_niveles.append({
+				"nodo": nodo,
+				"tipo": tipo,
+				"pos": pos,
+				"radio": radio,
+				"color": col,
+				"vel": 1.2 + float(idx % 4) * 0.25,
+				"fase": float(idx) * 0.85,
+				"escala": 0.92 + float(idx % 3) * 0.08
+			})
+
+	animar_estrellitas(estrellitas_niveles)
+
 func actualizar_selector_niveles():
 	for hijo in capa_niveles.get_children():
 		hijo.queue_free()
 
 	crear_fondo_degradado(capa_niveles)
+
+	var capa_estrellitas_galeria = Control.new()
+	capa_estrellitas_galeria.size = pantalla
+	capa_estrellitas_galeria.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	capa_niveles.add_child(capa_estrellitas_galeria)
+
+	var columnas = 4
+	var tam_card = 150.0
+	var espacio_x = 28.0
+	var espacio_y = 58.0
+	var total_w = columnas * tam_card + (columnas - 1) * espacio_x
+	var inicio_x = (pantalla.x - total_w) / 2.0
+	var inicio_y = 110.0
+	var nav_y = inicio_y + 2.0 * (tam_card + espacio_y) + 10.0
+	var centro_x = pantalla.x / 2.0
+
+	var margen = 26.0
+	var zonas_excluidas = [
+		Rect2(inicio_x - 6.0, inicio_y - 6.0, total_w + 12.0, (tam_card + espacio_y) + tam_card + 44.0).grow(margen),
+		Rect2((pantalla.x - 460.0) / 2.0, 24.0, 460.0, 56.0).grow(margen),
+		Rect2(centro_x - 150.0, nav_y, 300.0, 44.0).grow(margen),
+		Rect2(20.0, 20.0, 132.0, 46.0).grow(margen),
+		Rect2(pantalla.x - 74.0, 20.0, 54.0, 50.0).grow(margen),
+	]
+	agregar_estrellitas_galeria(capa_estrellitas_galeria, zonas_excluidas)
 
 	var titulo = Label.new()
 	titulo.text = t("elige_nivel")
@@ -808,14 +959,6 @@ func actualizar_selector_niveles():
 	pagina_actual = clampi(pagina_actual, 0, total_paginas - 1)
 	var inicio = pagina_actual * NIVELES_POR_PAGINA
 	var fin = min(inicio + NIVELES_POR_PAGINA, niveles.size())
-
-	var columnas = 4
-	var tam_card = 150.0
-	var espacio_x = 28.0
-	var espacio_y = 58.0
-	var total_w = columnas * tam_card + (columnas - 1) * espacio_x
-	var inicio_x = (pantalla.x - total_w) / 2.0
-	var inicio_y = 110.0
 
 	for i in range(inicio, fin):
 		var local_i = i - inicio
@@ -922,9 +1065,6 @@ func actualizar_selector_niveles():
 		capa_niveles.add_child(etiqueta)
 
 	# Controles de paginación (abajo centrado)
-	var nav_y = inicio_y + 2.0 * (tam_card + espacio_y) + 10.0
-	var centro_x = pantalla.x / 2.0
-
 	var btn_ant = Button.new()
 	btn_ant.text = "←"
 	btn_ant.size = Vector2(56, 44)
