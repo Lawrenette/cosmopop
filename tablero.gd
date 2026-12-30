@@ -97,10 +97,10 @@ func _ready():
 
 func buscar_imagen(num: int) -> String:
 	for ext in ["jpeg", "jpg", "png"]:
-		var ruta = "res://img%d.%s" % [num, ext]
+		var ruta = "res://img/img%d.%s" % [num, ext]
 		if ResourceLoader.exists(ruta):
 			return ruta
-	return "res://img%d.jpeg" % num
+	return "res://img/img%d.jpeg" % num
 
 func construir_niveles():
 	niveles.clear()

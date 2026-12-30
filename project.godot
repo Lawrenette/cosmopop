@@ -10,7 +10,7 @@ config_version=5
 
 [application]
 
-config/name="MiPuzzle"
+config/name="COSMOPOP"
 run/main_scene="uid://5jssurpn6kjq"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://icon.svg"
