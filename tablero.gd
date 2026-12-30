@@ -94,6 +94,7 @@ var tiempo_anim = 0.0
 var titulo_base_y = 0.0
 var burbujas = []
 var estrellitas = []
+var estrellitas_galeria_base = []
 var estrellitas_niveles = []
 
 var capa_menu: Control
@@ -353,31 +354,107 @@ func crear_decoracion_menu(padre: Control):
 			"fase": randf_range(0.0, TAU)
 		})
 
-	# Estrellitas y destellos vectoriales (Node2D)
+	# Estrellitas base independientes para la galería de niveles (sin alterar Niveles)
 	var tipos = ["estrella4", "destello4", "estrella5", "punto"]
 	var colores_estrella = [
 		Color("#fff0a6"), Color("#ffb4d8"), Color("#a6f3fe"), Color("#ffffff"), Color("#e0c4ff")
 	]
-	estrellitas.clear()
+	estrellitas_galeria_base.clear()
 	for i in range(26):
-		var tipo = tipos[i % tipos.size()]
-		var pos = Vector2(
-			randf_range(36.0, pantalla.x - 36.0),
-			randf_range(36.0, pantalla.y - 36.0)
-		)
-		var radio = randf_range(7.5, 13.5)
-		var col = colores_estrella[i % colores_estrella.size()]
-		var nodo = crear_nodo_estrellita(padre, tipo, pos, radio, col)
-		estrellitas.append({
-			"nodo": nodo,
-			"tipo": tipo,
-			"pos": pos,
-			"radio": radio,
-			"color": col,
+		estrellitas_galeria_base.append({
+			"tipo": tipos[i % tipos.size()],
+			"pos": Vector2(
+				randf_range(36.0, pantalla.x - 36.0),
+				randf_range(36.0, pantalla.y - 36.0)
+			),
+			"radio": randf_range(7.5, 13.5),
+			"color": colores_estrella[i % colores_estrella.size()],
 			"vel": randf_range(1.2, 2.0),
 			"fase": randf_range(0.0, TAU),
 			"escala": randf_range(0.85, 1.15)
 		})
+
+	# Estrellitas y destellos vectoriales del menú repartidos en grilla pareja (7x4)
+	estrellitas.clear()
+	var cx = pantalla.x / 2.0
+	var tit_y = pantalla.y * 0.075
+	var margen_ui = 22.0
+	var zonas_excluidas_menu = [
+		# Pastilla PUZZLE y estrellas superiores del logo
+		Rect2(cx - 280.0, tit_y + 12.0, 560.0, 56.0).grow(margen_ui),
+		# COSMOPOP + anillo orbital + estrellas laterales del logo
+		Rect2(cx - 356.0, tit_y + 62.0, 712.0, 128.0).grow(margen_ui),
+		# Botones Jugar, Niveles y selector de idioma
+		Rect2((pantalla.x - 240.0) / 2.0, pantalla.y * 0.44, 240.0, 62.0).grow(margen_ui),
+		Rect2((pantalla.x - 240.0) / 2.0, pantalla.y * 0.56, 240.0, 62.0).grow(margen_ui),
+		Rect2((pantalla.x - 240.0) / 2.0, pantalla.y * 0.70, 240.0, 46.0).grow(margen_ui),
+		# Botón Salir (esquina inferior derecha)
+		Rect2(pantalla.x - 114.0 - 24.0, pantalla.y - 46.0 - 24.0, 114.0, 46.0).grow(margen_ui),
+		# Botón de sonido (esquina superior derecha)
+		Rect2(pantalla.x - 74.0, 20.0, 54.0, 50.0).grow(margen_ui),
+	]
+
+	var rng = RandomNumberGenerator.new()
+	rng.seed = 20260401
+	var cols = 7
+	var filas = 4
+	var borde = 32.0
+	var celda_w = (pantalla.x - borde * 2.0) / float(cols)
+	var celda_h = (pantalla.y - borde * 2.0) / float(filas)
+	var pad_celda = 16.0
+	var dist_min = 100.0
+	var posiciones_menu: Array[Vector2] = []
+
+	for fila in range(filas):
+		for col in range(cols):
+			var x0 = borde + float(col) * celda_w + pad_celda
+			var x1 = borde + float(col + 1) * celda_w - pad_celda
+			var y0 = borde + float(fila) * celda_h + pad_celda
+			var y1 = borde + float(fila + 1) * celda_h - pad_celda
+			var tipo = tipos[(col + fila * 2) % tipos.size()]
+			var col_est = colores_estrella[(col * 2 + fila * 3) % colores_estrella.size()]
+			var radio = rng.randf_range(8.0, 13.0)
+			var tam_est = Vector2(radio * 2.4, radio * 2.4)
+
+			var elegida = Vector2(-1.0, -1.0)
+			for intento in range(14):
+				var cand: Vector2
+				if intento < 4:
+					# Primeros intentos cerca del centro de la celda con ligero desplazamiento
+					var mid_x = (x0 + x1) * 0.5
+					var mid_y = (y0 + y1) * 0.5
+					cand = Vector2(
+						mid_x + rng.randf_range(-(x1 - x0) * 0.3, (x1 - x0) * 0.3),
+						mid_y + rng.randf_range(-(y1 - y0) * 0.3, (y1 - y0) * 0.3)
+					)
+				else:
+					# Si la celda roza el logo o un botón, busca en su espacio libre
+					cand = Vector2(rng.randf_range(x0, x1), rng.randf_range(y0, y1))
+
+				if punto_en_zonas_excluidas(cand, tam_est, zonas_excluidas_menu):
+					continue
+				var cerca = false
+				for p in posiciones_menu:
+					if p.distance_to(cand) < dist_min:
+						cerca = true
+						break
+				if not cerca:
+					elegida = cand
+					break
+
+			if elegida.x >= 0.0:
+				var nodo = crear_nodo_estrellita(padre, tipo, elegida, radio, col_est)
+				posiciones_menu.append(elegida)
+				estrellitas.append({
+					"nodo": nodo,
+					"tipo": tipo,
+					"pos": elegida,
+					"radio": radio,
+					"color": col_est,
+					"vel": rng.randf_range(1.2, 2.0),
+					"fase": rng.randf_range(0.0, TAU),
+					"escala": rng.randf_range(0.88, 1.14)
+				})
 
 func aplicar_estilo_pastel(btn: Button, color_normal: String, color_hover: String, color_borde: String, radio: int = 24):
 	btn.add_theme_font_override("font", fuente_principal)
@@ -837,7 +914,7 @@ func agregar_estrellitas_galeria(padre: Control, zonas_excluidas: Array):
 	estrellitas_niveles.clear()
 	var posiciones_usadas: Array[Vector2] = []
 
-	for s in estrellitas:
+	for s in estrellitas_galeria_base:
 		var pos: Vector2 = s["pos"]
 		var radio: float = s["radio"]
 		var tam_est = Vector2(radio * 2.4, radio * 2.4)
