@@ -96,7 +96,9 @@ var capa_niveles: Control
 var capa_juego: Node2D
 var fondo_juego: TextureRect
 
-var lbl_titulo_menu: Label
+var contenedor_titulo: Control
+var decoracion_titulo: Control
+var letras_titulo = []
 var titulo_nivel: Label
 var btn_jugar: Button
 var btn_niveles_menu: Button
@@ -152,8 +154,14 @@ func _process(delta):
 	if capa_menu == null or not capa_menu.visible:
 		return
 
-	# Título flotando suavemente
-	lbl_titulo_menu.position.y = titulo_base_y + sin(tiempo_anim * 2.0) * 6.0
+	# Título flotando suavemente con ola por letra
+	if contenedor_titulo != null:
+		contenedor_titulo.position.y = titulo_base_y + sin(tiempo_anim * 1.4) * 3.0
+	for l in letras_titulo:
+		var nodo: Control = l["nodo"]
+		nodo.position.y = l["base_y"] + sin(tiempo_anim * 2.4 + l["fase"]) * 5.0
+	if decoracion_titulo != null:
+		decoracion_titulo.queue_redraw()
 
 	# Burbujas subiendo y balanceándose
 	for b in burbujas:
@@ -361,7 +369,6 @@ func cambiar_idioma(nuevo: String):
 	actualizar_textos()
 
 func actualizar_textos():
-	lbl_titulo_menu.text = NOMBRE_JUEGO
 	btn_jugar.text = t("jugar")
 	btn_niveles_menu.text = t("niveles")
 	btn_volver_niveles.text = t("volver_niveles")
@@ -383,6 +390,188 @@ func actualizar_textos():
 		btn_es.add_theme_color_override("font_hover_color", Color("#ffffff"))
 		btn_es.add_theme_constant_override("outline_size", 0)
 
+func _dibujar_decoracion_titulo():
+	var cx = pantalla.x / 2.0
+	var cy = 124.0
+	var rx = 345.0
+	var ry = 48.0
+	var inclinacion = -0.105
+	var cos_a = cos(inclinacion)
+	var sin_a = sin(inclinacion)
+
+	# Anillo orbital pastel inclinado pasando por detrás de COSMOPOP
+	var puntos = PackedVector2Array()
+	var segs = 72
+	for i in range(segs + 1):
+		var ang = TAU * float(i) / float(segs)
+		var lx = cos(ang) * rx
+		var ly = sin(ang) * ry
+		puntos.append(Vector2(
+			cx + lx * cos_a - ly * sin_a,
+			cy + lx * sin_a + ly * cos_a
+		))
+	decoracion_titulo.draw_polyline(puntos, Color(1.0, 0.96, 0.985, 0.14), 7.5, true)
+	decoracion_titulo.draw_polyline(puntos, Color(0.92, 0.80, 1.0, 0.30), 2.8, true)
+
+	# 5 estrellitas de 4 puntas alrededor con titileo suave
+	var estrellas_cfg = [
+		{"pos": Vector2(cx - 338.0, 96.0), "r": 12.0, "col": Color("#fff0a6"), "vel": 2.4, "fase": 0.2},
+		{"pos": Vector2(cx - 260.0, 42.0), "r": 8.5, "col": Color("#a6f3fe"), "vel": 3.1, "fase": 1.6},
+		{"pos": Vector2(cx + 268.0, 46.0), "r": 11.0, "col": Color("#fff0a6"), "vel": 2.7, "fase": 3.0},
+		{"pos": Vector2(cx + 344.0, 140.0), "r": 12.5, "col": Color("#a6f3fe"), "vel": 2.2, "fase": 4.4},
+		{"pos": Vector2(cx - 190.0, 178.0), "r": 9.0, "col": Color("#fff0a6"), "vel": 2.9, "fase": 5.3},
+	]
+	for e in estrellas_cfg:
+		var pulso = 0.5 + 0.5 * sin(tiempo_anim * e["vel"] + e["fase"])
+		var radio = e["r"] * lerp(0.82, 1.16, pulso)
+		var col: Color = e["col"]
+		col.a = lerp(0.45, 0.95, pulso)
+		var pts_base = crear_poligono_estrella(radio, radio * 0.34)
+		var pts = PackedVector2Array()
+		for p in pts_base:
+			pts.append(p + e["pos"])
+		decoracion_titulo.draw_colored_polygon(pts, col)
+
+func crear_titulo_menu():
+	contenedor_titulo = Control.new()
+	contenedor_titulo.size = Vector2(pantalla.x, 198.0)
+	contenedor_titulo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	titulo_base_y = pantalla.y * 0.075
+	contenedor_titulo.position = Vector2(0, titulo_base_y)
+	capa_menu.add_child(contenedor_titulo)
+
+	# Capa de decoración dibujada por código detrás del título
+	decoracion_titulo = Control.new()
+	decoracion_titulo.size = contenedor_titulo.size
+	decoracion_titulo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	decoracion_titulo.draw.connect(_dibujar_decoracion_titulo)
+	contenedor_titulo.add_child(decoracion_titulo)
+
+	# Nivel 1 (arriba): pastilla lavanda con "PUZZLE"
+	var pill = Panel.new()
+	var pill_w = 186.0
+	var pill_h = 38.0
+	pill.size = Vector2(pill_w, pill_h)
+	pill.position = Vector2((pantalla.x - pill_w) / 2.0, 14.0)
+	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var st_pill = StyleBoxFlat.new()
+	st_pill.bg_color = Color(0.69, 0.47, 0.82, 0.88)
+	st_pill.set_corner_radius_all(19)
+	st_pill.border_width_left = 2
+	st_pill.border_width_right = 2
+	st_pill.border_width_top = 2
+	st_pill.border_width_bottom = 4
+	st_pill.border_color = Color("#e5c7ff")
+	st_pill.shadow_color = Color(0.23, 0.09, 0.26, 0.35)
+	st_pill.shadow_size = 6
+	st_pill.shadow_offset = Vector2(0, 3)
+	pill.add_theme_stylebox_override("panel", st_pill)
+	contenedor_titulo.add_child(pill)
+
+	var fuente_sub: Font = fuente_principal
+	if fuente_principal is FontVariation:
+		var fv_sub = fuente_principal.duplicate() as FontVariation
+		fv_sub.spacing_glyph = 6
+		fuente_sub = fv_sub
+
+	var lbl_puzzle = Label.new()
+	lbl_puzzle.text = "PUZZLE"
+	lbl_puzzle.size = pill.size
+	lbl_puzzle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_puzzle.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl_puzzle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl_puzzle.add_theme_font_override("font", fuente_sub)
+	lbl_puzzle.add_theme_font_size_override("font_size", 24)
+	lbl_puzzle.add_theme_color_override("font_color", Color("#fff0a6"))
+	lbl_puzzle.add_theme_color_override("font_outline_color", Color("#4a224d"))
+	lbl_puzzle.add_theme_constant_override("outline_size", 6)
+	pill.add_child(lbl_puzzle)
+
+	# Nivel 2 (abajo): "COSMOPOP" letra por letra estilo sticker pastel
+	var palabra = "COSMOPOP"
+	var tam_fuente = 88
+	var colores = [Color("#ffb4d8"), Color("#fff0a6"), Color("#a6f3fe"), Color("#e5c7ff")]
+	var angulos = [-3.2, 2.8, -2.4, 3.4, -2.8, 3.0, -3.4, 2.6]
+	var separacion = 5.0
+	var pad_x = 18.0
+	var alto_letra = 124.0
+
+	var anchos = []
+	var ancho_total = 0.0
+	for i in range(palabra.length()):
+		var ch = palabra.substr(i, 1)
+		var w = fuente_principal.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, tam_fuente).x
+		anchos.append(w)
+		ancho_total += w
+	ancho_total += separacion * float(palabra.length() - 1)
+
+	letras_titulo.clear()
+	var x_actual = (pantalla.x - ancho_total) / 2.0
+	var base_y = 60.0
+
+	for i in range(palabra.length()):
+		var ch = palabra.substr(i, 1)
+		var w = anchos[i]
+		var box_w = w + pad_x * 2.0
+
+		var wrap = Control.new()
+		wrap.size = Vector2(box_w, alto_letra)
+		wrap.position = Vector2(x_actual - pad_x, base_y)
+		wrap.pivot_offset = wrap.size / 2.0
+		wrap.rotation = deg_to_rad(angulos[i % angulos.size()])
+		wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		contenedor_titulo.add_child(wrap)
+
+		# Capa 1: halo exterior suave blanco-rosa
+		var lbl_halo = Label.new()
+		lbl_halo.text = ch
+		lbl_halo.size = wrap.size
+		lbl_halo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl_halo.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl_halo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lbl_halo.add_theme_font_override("font", fuente_principal)
+		lbl_halo.add_theme_font_size_override("font_size", tam_fuente)
+		lbl_halo.add_theme_color_override("font_color", Color(1.0, 0.96, 0.985, 0.28))
+		lbl_halo.add_theme_color_override("font_outline_color", Color(1.0, 0.96, 0.985, 0.28))
+		lbl_halo.add_theme_constant_override("outline_size", 28)
+		wrap.add_child(lbl_halo)
+
+		# Capa 2: sombra 3D desplazada abajo en morado oscuro
+		var lbl_sombra = Label.new()
+		lbl_sombra.text = ch
+		lbl_sombra.size = wrap.size
+		lbl_sombra.position = Vector2(0, 7)
+		lbl_sombra.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl_sombra.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl_sombra.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lbl_sombra.add_theme_font_override("font", fuente_principal)
+		lbl_sombra.add_theme_font_size_override("font_size", tam_fuente)
+		lbl_sombra.add_theme_color_override("font_color", Color("#3b1642"))
+		lbl_sombra.add_theme_color_override("font_outline_color", Color("#3b1642"))
+		lbl_sombra.add_theme_constant_override("outline_size", 18)
+		wrap.add_child(lbl_sombra)
+
+		# Capa 3: letra pastel principal con contorno grueso
+		var lbl_frente = Label.new()
+		lbl_frente.text = ch
+		lbl_frente.size = wrap.size
+		lbl_frente.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl_frente.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl_frente.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lbl_frente.add_theme_font_override("font", fuente_principal)
+		lbl_frente.add_theme_font_size_override("font_size", tam_fuente)
+		lbl_frente.add_theme_color_override("font_color", colores[i % colores.size()])
+		lbl_frente.add_theme_color_override("font_outline_color", Color("#4a224d"))
+		lbl_frente.add_theme_constant_override("outline_size", 16)
+		wrap.add_child(lbl_frente)
+
+		letras_titulo.append({
+			"nodo": wrap,
+			"base_y": base_y,
+			"fase": float(i) * 0.55
+		})
+		x_actual += w + separacion
+
 # --- 1. MENÚ PRINCIPAL ---
 func crear_menu():
 	capa_menu = Control.new()
@@ -391,23 +580,7 @@ func crear_menu():
 
 	crear_fondo_degradado(capa_menu)
 	crear_decoracion_menu(capa_menu)
-
-	# Título estilo burbuja pastel
-	lbl_titulo_menu = Label.new()
-	lbl_titulo_menu.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl_titulo_menu.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl_titulo_menu.size = Vector2(pantalla.x, 110)
-	titulo_base_y = pantalla.y * 0.17
-	lbl_titulo_menu.position = Vector2(0, titulo_base_y)
-	lbl_titulo_menu.add_theme_font_override("font", fuente_principal)
-	lbl_titulo_menu.add_theme_font_size_override("font_size", 60)
-	lbl_titulo_menu.add_theme_color_override("font_color", Color("#ffc8e5"))
-	lbl_titulo_menu.add_theme_color_override("font_outline_color", Color("#4a224d"))
-	lbl_titulo_menu.add_theme_constant_override("outline_size", 14)
-	lbl_titulo_menu.add_theme_color_override("font_shadow_color", Color(0.18, 0.06, 0.30, 0.55))
-	lbl_titulo_menu.add_theme_constant_override("shadow_offset_y", 7)
-	lbl_titulo_menu.add_theme_constant_override("shadow_outline_size", 12)
-	capa_menu.add_child(lbl_titulo_menu)
+	crear_titulo_menu()
 
 	btn_jugar = Button.new()
 	btn_jugar.size = Vector2(240, 62)
