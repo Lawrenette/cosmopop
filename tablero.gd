@@ -7,9 +7,15 @@ var icono_sonido: Control
 const NIVELES_POR_PAGINA = 8
 var grid_size = 3
 var pagina_actual = 0
-const BOARD_PX = 480.0
+const BOARD_PX_MAX = 480.0
+var BOARD_PX = BOARD_PX_MAX
+const MARCO_PADDING = 9.0
 const TITULO_NIVEL_ALTO = 44.0
-const TITULO_NIVEL_GAP = 16.0
+const TITULO_NIVEL_GAP = 10.0
+const BOTON_SIG_ALTO = 52.0
+const BOTON_SIG_GAP = 12.0
+const BOTON_SIG_EXTRA = 10.0
+const MARGEN_VERTICAL_MIN = 20.0
 const RUTA_GUARDADO = "user://progreso.cfg"
 const NOMBRE_JUEGO = "PUZZLE COSMOPOP"
 
@@ -87,9 +93,14 @@ func _ready():
 	construir_niveles()
 	preparar_fuente()
 	pantalla = get_viewport_rect().size
+	var bloque_fijo = TITULO_NIVEL_ALTO + TITULO_NIVEL_GAP + MARCO_PADDING * 2.0 + BOTON_SIG_GAP + BOTON_SIG_ALTO + BOTON_SIG_EXTRA
+	BOARD_PX = min(BOARD_PX_MAX, floor(pantalla.y - MARGEN_VERTICAL_MIN * 2.0 - bloque_fijo))
+	tile_px = BOARD_PX / float(grid_size)
+	var alto_total = bloque_fijo + BOARD_PX
+	var inicio_y = (pantalla.y - alto_total) / 2.0
 	board_offset = Vector2(
 		(pantalla.x - BOARD_PX) / 2.0,
-		(pantalla.y - BOARD_PX) / 2.0 + (TITULO_NIVEL_ALTO + TITULO_NIVEL_GAP) / 2.0
+		inicio_y + TITULO_NIVEL_ALTO + TITULO_NIVEL_GAP + MARCO_PADDING
 	)
 	crear_menu()
 	crear_selector_niveles()
@@ -720,8 +731,8 @@ func crear_capa_juego():
 	capa_juego.add_child(fondo_juego)
 
 	var marco_tablero = Panel.new()
-	marco_tablero.size = Vector2(BOARD_PX + 18, BOARD_PX + 18)
-	marco_tablero.position = board_offset - Vector2(9, 9)
+	marco_tablero.size = Vector2(BOARD_PX + MARCO_PADDING * 2.0, BOARD_PX + MARCO_PADDING * 2.0)
+	marco_tablero.position = board_offset - Vector2(MARCO_PADDING, MARCO_PADDING)
 	var estilo_marco = StyleBoxFlat.new()
 	estilo_marco.bg_color = Color(0.18, 0.12, 0.25, 0.85)
 	estilo_marco.set_corner_radius_all(18)
@@ -738,7 +749,7 @@ func crear_capa_juego():
 	titulo_nivel.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	titulo_nivel.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	titulo_nivel.size = Vector2(BOARD_PX, TITULO_NIVEL_ALTO)
-	titulo_nivel.position = Vector2(board_offset.x, board_offset.y - TITULO_NIVEL_GAP - TITULO_NIVEL_ALTO)
+	titulo_nivel.position = Vector2(board_offset.x, board_offset.y - MARCO_PADDING - TITULO_NIVEL_GAP - TITULO_NIVEL_ALTO)
 	titulo_nivel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	titulo_nivel.add_theme_font_override("font", fuente_principal)
 	titulo_nivel.add_theme_font_size_override("font_size", 34)
@@ -782,10 +793,10 @@ func crear_capa_juego():
 
 	# Botón Siguiente (abajo centrado)
 	boton_siguiente = Button.new()
-	boton_siguiente.size = Vector2(220, 52)
+	boton_siguiente.size = Vector2(220, BOTON_SIG_ALTO)
 	boton_siguiente.position = Vector2(
 		board_offset.x + (BOARD_PX - 220) / 2.0,
-		board_offset.y + BOARD_PX + 18
+		board_offset.y + BOARD_PX + MARCO_PADDING + BOTON_SIG_GAP
 	)
 	boton_siguiente.add_theme_font_size_override("font_size", 21)
 	aplicar_estilo_pastel(boton_siguiente, "#ffb4d8", "#ffcce6", "#e084b2", 26)
