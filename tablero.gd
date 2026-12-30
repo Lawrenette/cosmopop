@@ -909,13 +909,18 @@ func actualizar_selector_niveles():
 	btn_ant.add_theme_font_size_override("font_size", 22)
 	aplicar_estilo_pastel(btn_ant, "#ffb4d8", "#ffcce6", "#e084b2", 22)
 	if pagina_actual > 0:
+		btn_ant.visible = true
+		btn_ant.modulate.a = 1.0
+		btn_ant.disabled = false
+		btn_ant.mouse_filter = Control.MOUSE_FILTER_STOP
 		agregar_efecto_pop(btn_ant)
 		btn_ant.pressed.connect(func():
 			pagina_actual -= 1
 			actualizar_selector_niveles()
 		)
 	else:
-		btn_ant.modulate.a = 0.35
+		btn_ant.visible = false
+		btn_ant.disabled = true
 		btn_ant.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	capa_niveles.add_child(btn_ant)
 
@@ -939,13 +944,18 @@ func actualizar_selector_niveles():
 	btn_sig.add_theme_font_size_override("font_size", 22)
 	aplicar_estilo_pastel(btn_sig, "#ffb4d8", "#ffcce6", "#e084b2", 22)
 	if pagina_actual < total_paginas - 1:
+		btn_sig.visible = true
+		btn_sig.modulate.a = 1.0
+		btn_sig.disabled = false
+		btn_sig.mouse_filter = Control.MOUSE_FILTER_STOP
 		agregar_efecto_pop(btn_sig)
 		btn_sig.pressed.connect(func():
 			pagina_actual += 1
 			actualizar_selector_niveles()
 		)
 	else:
-		btn_sig.modulate.a = 0.35
+		btn_sig.visible = false
+		btn_sig.disabled = true
 		btn_sig.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	capa_niveles.add_child(btn_sig)
 
