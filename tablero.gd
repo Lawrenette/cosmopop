@@ -1,0 +1,1164 @@
+extends Node2D
+var btn_vista: Button
+var mostrando_vista = false
+var tween_vista: Tween
+var icono_sonido: Control
+
+const NIVELES_POR_PAGINA = 8
+var grid_size = 3
+var pagina_actual = 0
+const BOARD_PX = 480.0
+const RUTA_GUARDADO = "user://progreso.cfg"
+const NOMBRE_JUEGO = "PUZZLE COSMOPOP"
+
+var niveles = []
+var nivel_actual = 0
+var completados = {}
+var idioma = "es"
+
+const TEXTOS = {
+	"es": {
+		"jugar": "Jugar",
+		"niveles": "Niveles",
+		"elige_nivel": "Elige un nivel",
+		"menu": "← Menú",
+		"volver_niveles": "← Niveles",
+		"revolver": "⇄ Revolver",
+		"vista": "Vista previa",
+		"siguiente": "Siguiente  ➜",
+		"nivel": "Nivel %d %s",
+		"pagina": "Página %d / %d",
+	},
+	"en": {
+		"jugar": "Play",
+		"niveles": "Levels",
+		"elige_nivel": "Choose a level",
+		"menu": "← Menu",
+		"volver_niveles": "← Levels",
+		"revolver": "⇄ Shuffle",
+		"vista": "Preview",
+		"siguiente": "Next  ➜",
+		"nivel": "Level %d %s",
+		"pagina": "Page %d / %d",
+	}
+}
+
+var estado = "MENU" # MENU, NIVELES, JUEGO
+var pantalla = Vector2.ZERO
+var board_offset = Vector2.ZERO
+var tile_px = BOARD_PX / 3.0
+
+var grid = {}
+var empty_pos = Vector2i(2, 2)
+var last_tile: Sprite2D
+var imagen_completa: Sprite2D
+var sonido_activo = true
+var won = false
+
+var fuente_principal: Font
+var tiempo_anim = 0.0
+var titulo_base_y = 0.0
+var burbujas = []
+var estrellitas = []
+
+var capa_menu: Control
+var capa_niveles: Control
+var capa_juego: Node2D
+var fondo_juego: TextureRect
+
+var lbl_titulo_menu: Label
+var btn_jugar: Button
+var btn_niveles_menu: Button
+var btn_es: Button
+var btn_en: Button
+var btn_volver_niveles: Button
+var btn_revolver: Button
+var boton_siguiente: Button
+var boton_sonido: Button
+
+func t(clave: String) -> String:
+	return TEXTOS[idioma][clave]
+
+func _ready():
+	cargar_progreso()
+	construir_niveles()
+	preparar_fuente()
+	pantalla = get_viewport_rect().size
+	board_offset = Vector2(
+		(pantalla.x - BOARD_PX) / 2.0,
+		(pantalla.y - BOARD_PX) / 2.0 - 25.0
+	)
+	crear_menu()
+	crear_selector_niveles()
+	crear_capa_juego()
+	crear_boton_sonido()
+	actualizar_textos()
+	mostrar_menu()
+
+func buscar_imagen(num: int) -> String:
+	for ext in ["jpeg", "jpg", "png"]:
+		var ruta = "res://img%d.%s" % [num, ext]
+		if ResourceLoader.exists(ruta):
+			return ruta
+	return "res://img%d.jpeg" % num
+
+func construir_niveles():
+	niveles.clear()
+	# Niveles 1 al 16: modo 3x3
+	for i in range(1, 17):
+		niveles.append({"img": buscar_imagen(i), "grid": 3})
+	# Niveles 17 al 32: mismas 16 imágenes en modo 4x4
+	for i in range(1, 17):
+		niveles.append({"img": buscar_imagen(i), "grid": 4})
+
+func _process(delta):
+	tiempo_anim += delta
+	if capa_menu == null or not capa_menu.visible:
+		return
+
+	# Título flotando suavemente
+	lbl_titulo_menu.position.y = titulo_base_y + sin(tiempo_anim * 2.0) * 6.0
+
+	# Burbujas subiendo y balanceándose
+	for b in burbujas:
+		var nodo: Panel = b["nodo"]
+		nodo.position.y -= b["vel"] * delta
+		nodo.position.x = b["base_x"] + sin(tiempo_anim * b["sway"] + b["fase"]) * b["amp"]
+		if nodo.position.y < -nodo.size.y - 12.0:
+			nodo.position.y = pantalla.y + randf_range(10.0, 60.0)
+			b["base_x"] = randf_range(20.0, pantalla.x - nodo.size.x - 20.0)
+
+	# Estrellitas titilando
+	for s in estrellitas:
+		var nodo: Label = s["nodo"]
+		var pulso = 0.5 + 0.5 * sin(tiempo_anim * s["vel"] + s["fase"])
+		nodo.modulate.a = lerp(0.35, 1.0, pulso)
+		var esc = s["escala"] * lerp(0.8, 1.18, pulso)
+		nodo.scale = Vector2(esc, esc)
+
+# --- FUENTE ---
+func preparar_fuente():
+	if ResourceLoader.exists("res://fuente.ttf"):
+		var f = load("res://fuente.ttf") as FontFile
+		if f != null:
+			var fv = FontVariation.new()
+			fv.base_font = f
+			fv.fallbacks = [ThemeDB.fallback_font]
+			fuente_principal = fv
+			return
+
+	var sf = SystemFont.new()
+	sf.font_names = PackedStringArray([
+		"Fredoka", "Nunito", "Quicksand", "Comfortaa",
+		"Arial Rounded MT Bold", "Trebuchet MS", "Segoe UI"
+	])
+	sf.font_weight = 700
+	sf.fallbacks = [ThemeDB.fallback_font]
+
+	var fv_sys = FontVariation.new()
+	fv_sys.base_font = sf
+	fv_sys.variation_embolden = 0.16
+	fv_sys.fallbacks = [ThemeDB.fallback_font]
+	fuente_principal = fv_sys
+
+# --- FONDOS Y ESTILO BURBUJA ---
+func crear_fondo_degradado(padre: Control):
+	var fondo = ColorRect.new()
+	fondo.size = pantalla
+	fondo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var shader = Shader.new()
+	shader.code = """
+	shader_type canvas_item;
+	void fragment() {
+		vec2 uv = UV;
+		vec3 top_col = vec3(0.18, 0.11, 0.34);
+		vec3 mid_col = vec3(0.36, 0.20, 0.52);
+		vec3 bot_col = vec3(0.58, 0.33, 0.60);
+		vec3 col = mix(top_col, mid_col, smoothstep(0.0, 0.55, uv.y));
+		col = mix(col, bot_col, smoothstep(0.45, 1.0, uv.y));
+		float d = distance(uv, vec2(0.5, 0.36));
+		col += vec3(0.18, 0.10, 0.22) * smoothstep(0.65, 0.0, d);
+		COLOR = vec4(col, 1.0);
+	}
+	"""
+	var mat = ShaderMaterial.new()
+	mat.shader = shader
+	fondo.material = mat
+	padre.add_child(fondo)
+
+func crear_decoracion_menu(padre: Control):
+	var colores_burbuja = [
+		Color(1.0, 0.78, 0.90, 0.18),
+		Color(0.65, 0.95, 1.0, 0.16),
+		Color(0.84, 0.70, 1.0, 0.18),
+		Color(1.0, 0.94, 0.65, 0.15)
+	]
+
+	# Burbujas flotantes con brillo
+	burbujas.clear()
+	for i in range(16):
+		var tam = randf_range(26.0, 74.0)
+		var burbuja = Panel.new()
+		burbuja.size = Vector2(tam, tam)
+		burbuja.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var bx = randf_range(10.0, pantalla.x - tam - 10.0)
+		burbuja.position = Vector2(bx, randf_range(0.0, pantalla.y))
+
+		var st = StyleBoxFlat.new()
+		st.bg_color = colores_burbuja[i % colores_burbuja.size()]
+		st.set_corner_radius_all(int(tam / 2.0))
+		st.border_width_left = 2
+		st.border_width_right = 2
+		st.border_width_top = 2
+		st.border_width_bottom = 2
+		st.border_color = Color(1.0, 1.0, 1.0, 0.32)
+		burbuja.add_theme_stylebox_override("panel", st)
+
+		# Reflejo brillante dentro de cada burbuja
+		var brillo = Panel.new()
+		brillo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var bt = max(6.0, tam * 0.24)
+		brillo.size = Vector2(bt, bt * 0.65)
+		brillo.position = Vector2(tam * 0.22, tam * 0.18)
+		var sb = StyleBoxFlat.new()
+		sb.bg_color = Color(1.0, 1.0, 1.0, 0.55)
+		sb.set_corner_radius_all(int(bt))
+		brillo.add_theme_stylebox_override("panel", sb)
+		burbuja.add_child(brillo)
+
+		padre.add_child(burbuja)
+		burbujas.append({
+			"nodo": burbuja,
+			"base_x": bx,
+			"vel": randf_range(16.0, 38.0),
+			"sway": randf_range(0.8, 1.8),
+			"amp": randf_range(8.0, 22.0),
+			"fase": randf_range(0.0, TAU)
+		})
+
+	# Estrellitas y destellos titilando
+	var simbolos = ["✦", "✧", "★", "•"]
+	var colores_estrella = [
+		Color("#fff0a6"), Color("#ffb4d8"), Color("#a6f3fe"), Color("#ffffff"), Color("#e0c4ff")
+	]
+	estrellitas.clear()
+	for i in range(26):
+		var lbl = Label.new()
+		lbl.text = simbolos[i % simbolos.size()]
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lbl.size = Vector2(44, 44)
+		lbl.pivot_offset = lbl.size / 2.0
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl.position = Vector2(
+			randf_range(24.0, pantalla.x - 68.0),
+			randf_range(24.0, pantalla.y - 68.0)
+		)
+		lbl.add_theme_font_size_override("font_size", int(randf_range(16.0, 30.0)))
+		lbl.add_theme_color_override("font_color", colores_estrella[i % colores_estrella.size()])
+		padre.add_child(lbl)
+		estrellitas.append({
+			"nodo": lbl,
+			"vel": randf_range(1.6, 3.8),
+			"fase": randf_range(0.0, TAU),
+			"escala": randf_range(0.85, 1.15)
+		})
+
+func aplicar_estilo_pastel(btn: Button, color_normal: String, color_hover: String, color_borde: String, radio: int = 24):
+	btn.add_theme_font_override("font", fuente_principal)
+	btn.add_theme_color_override("font_color", Color("#4a224d"))
+	btn.add_theme_color_override("font_hover_color", Color("#4a224d"))
+	btn.add_theme_color_override("font_pressed_color", Color("#4a224d"))
+	btn.add_theme_color_override("font_outline_color", Color(1.0, 1.0, 1.0, 0.55))
+	btn.add_theme_constant_override("outline_size", 2)
+
+	var normal = StyleBoxFlat.new()
+	normal.bg_color = Color(color_normal)
+	normal.set_corner_radius_all(radio)
+	normal.border_width_left = 3
+	normal.border_width_right = 3
+	normal.border_width_top = 3
+	normal.border_width_bottom = 6
+	normal.border_color = Color(color_borde)
+	normal.shadow_color = Color(0.14, 0.06, 0.24, 0.35)
+	normal.shadow_size = 8
+	normal.shadow_offset = Vector2(0, 4)
+
+	var hover = normal.duplicate()
+	hover.bg_color = Color(color_hover)
+
+	var pressed = normal.duplicate()
+	pressed.bg_color = Color("#d8b4ff")
+	pressed.border_width_bottom = 3
+
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+
+func agregar_brillo_burbuja(btn: Button):
+	var brillo = Panel.new()
+	brillo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ancho = btn.size.x * 0.56
+	brillo.size = Vector2(ancho, 5)
+	brillo.position = Vector2((btn.size.x - ancho) / 2.0, 6)
+	var st = StyleBoxFlat.new()
+	st.bg_color = Color(1.0, 1.0, 1.0, 0.45)
+	st.set_corner_radius_all(4)
+	brillo.add_theme_stylebox_override("panel", st)
+	btn.add_child(brillo)
+
+func agregar_efecto_pop(btn: Button):
+	btn.pivot_offset = btn.size / 2.0
+	btn.mouse_entered.connect(func():
+		btn.pivot_offset = btn.size / 2.0
+		create_tween().tween_property(btn, "scale", Vector2(1.07, 1.07), 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	)
+	btn.mouse_exited.connect(func():
+		create_tween().tween_property(btn, "scale", Vector2.ONE, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	)
+
+# --- IDIOMA ---
+func cambiar_idioma(nuevo: String):
+	idioma = nuevo
+	guardar_progreso()
+	actualizar_textos()
+
+func actualizar_textos():
+	lbl_titulo_menu.text = NOMBRE_JUEGO
+	btn_jugar.text = t("jugar")
+	btn_niveles_menu.text = t("niveles")
+	btn_volver_niveles.text = t("volver_niveles")
+	btn_revolver.text = t("revolver")
+	btn_vista.text = t("vista")
+	boton_siguiente.text = t("siguiente")
+
+	if idioma == "es":
+		aplicar_estilo_pastel(btn_es, "#fff0a6", "#fff7cc", "#e0cf7a", 22)
+		aplicar_estilo_pastel(btn_en, "#5a4475", "#705591", "#3d2c54", 22)
+		btn_en.add_theme_color_override("font_color", Color("#f0e4ff"))
+		btn_en.add_theme_color_override("font_hover_color", Color("#ffffff"))
+		btn_en.add_theme_constant_override("outline_size", 0)
+	else:
+		aplicar_estilo_pastel(btn_en, "#fff0a6", "#fff7cc", "#e0cf7a", 22)
+		aplicar_estilo_pastel(btn_es, "#5a4475", "#705591", "#3d2c54", 22)
+		btn_es.add_theme_color_override("font_color", Color("#f0e4ff"))
+		btn_es.add_theme_color_override("font_hover_color", Color("#ffffff"))
+		btn_es.add_theme_constant_override("outline_size", 0)
+
+# --- 1. MENÚ PRINCIPAL ---
+func crear_menu():
+	capa_menu = Control.new()
+	capa_menu.size = pantalla
+	add_child(capa_menu)
+
+	crear_fondo_degradado(capa_menu)
+	crear_decoracion_menu(capa_menu)
+
+	# Título estilo burbuja pastel
+	lbl_titulo_menu = Label.new()
+	lbl_titulo_menu.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_titulo_menu.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl_titulo_menu.size = Vector2(pantalla.x, 110)
+	titulo_base_y = pantalla.y * 0.17
+	lbl_titulo_menu.position = Vector2(0, titulo_base_y)
+	lbl_titulo_menu.add_theme_font_override("font", fuente_principal)
+	lbl_titulo_menu.add_theme_font_size_override("font_size", 60)
+	lbl_titulo_menu.add_theme_color_override("font_color", Color("#ffc8e5"))
+	lbl_titulo_menu.add_theme_color_override("font_outline_color", Color("#4a224d"))
+	lbl_titulo_menu.add_theme_constant_override("outline_size", 14)
+	lbl_titulo_menu.add_theme_color_override("font_shadow_color", Color(0.18, 0.06, 0.30, 0.55))
+	lbl_titulo_menu.add_theme_constant_override("shadow_offset_y", 7)
+	lbl_titulo_menu.add_theme_constant_override("shadow_outline_size", 12)
+	capa_menu.add_child(lbl_titulo_menu)
+
+	btn_jugar = Button.new()
+	btn_jugar.size = Vector2(240, 62)
+	btn_jugar.position = Vector2((pantalla.x - 240) / 2.0, pantalla.y * 0.44)
+	btn_jugar.add_theme_font_size_override("font_size", 26)
+	aplicar_estilo_pastel(btn_jugar, "#ffb4d8", "#ffcce6", "#e084b2", 30)
+	agregar_brillo_burbuja(btn_jugar)
+	agregar_efecto_pop(btn_jugar)
+	btn_jugar.pressed.connect(func(): iniciar_nivel(nivel_actual))
+	capa_menu.add_child(btn_jugar)
+
+	btn_niveles_menu = Button.new()
+	btn_niveles_menu.size = Vector2(240, 62)
+	btn_niveles_menu.position = Vector2((pantalla.x - 240) / 2.0, pantalla.y * 0.56)
+	btn_niveles_menu.add_theme_font_size_override("font_size", 26)
+	aplicar_estilo_pastel(btn_niveles_menu, "#a6f3fe", "#ccf8ff", "#6ec9d9", 30)
+	agregar_brillo_burbuja(btn_niveles_menu)
+	agregar_efecto_pop(btn_niveles_menu)
+	btn_niveles_menu.pressed.connect(mostrar_niveles)
+	capa_menu.add_child(btn_niveles_menu)
+
+	# Selector de idioma (Español / English)
+	var inicio_idioma_x = (pantalla.x - 240) / 2.0
+	var idioma_y = pantalla.y * 0.70
+
+	btn_es = Button.new()
+	btn_es.text = "Español"
+	btn_es.size = Vector2(114, 46)
+	btn_es.position = Vector2(inicio_idioma_x, idioma_y)
+	btn_es.add_theme_font_size_override("font_size", 17)
+	agregar_brillo_burbuja(btn_es)
+	agregar_efecto_pop(btn_es)
+	btn_es.pressed.connect(func(): cambiar_idioma("es"))
+	capa_menu.add_child(btn_es)
+
+	btn_en = Button.new()
+	btn_en.text = "English"
+	btn_en.size = Vector2(114, 46)
+	btn_en.position = Vector2(inicio_idioma_x + 126, idioma_y)
+	btn_en.add_theme_font_size_override("font_size", 17)
+	agregar_brillo_burbuja(btn_en)
+	agregar_efecto_pop(btn_en)
+	btn_en.pressed.connect(func(): cambiar_idioma("en"))
+	capa_menu.add_child(btn_en)
+
+# --- 2. SELECTOR DE NIVELES ---
+func crear_selector_niveles():
+	capa_niveles = Control.new()
+	capa_niveles.size = pantalla
+	add_child(capa_niveles)
+
+func esta_desbloqueado(indice: int) -> bool:
+	return indice == 0 or completados.has(indice) or completados.has(indice - 1)
+
+func agregar_icono_candado(padre: Control):
+	# Arco del candado
+	var arco = Panel.new()
+	arco.size = Vector2(38, 40)
+	arco.position = Vector2(56, 35)
+	arco.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var st_arco = StyleBoxFlat.new()
+	st_arco.bg_color = Color(0, 0, 0, 0)
+	st_arco.set_border_width_all(7)
+	st_arco.border_width_bottom = 0
+	st_arco.border_color = Color("#b8a3cc")
+	st_arco.corner_radius_top_left = 19
+	st_arco.corner_radius_top_right = 19
+	arco.add_theme_stylebox_override("panel", st_arco)
+	padre.add_child(arco)
+
+	# Cuerpo del candado
+	var cuerpo = Panel.new()
+	cuerpo.size = Vector2(62, 48)
+	cuerpo.position = Vector2(44, 67)
+	cuerpo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var st_cuerpo = StyleBoxFlat.new()
+	st_cuerpo.bg_color = Color("#c8b3dc")
+	st_cuerpo.set_corner_radius_all(12)
+	st_cuerpo.border_width_bottom = 4
+	st_cuerpo.border_color = Color("#8e78a6")
+	cuerpo.add_theme_stylebox_override("panel", st_cuerpo)
+	padre.add_child(cuerpo)
+
+	# Brillo suave
+	var brillo = Panel.new()
+	brillo.size = Vector2(22, 5)
+	brillo.position = Vector2(10, 6)
+	brillo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var st_brillo = StyleBoxFlat.new()
+	st_brillo.bg_color = Color(1.0, 1.0, 1.0, 0.4)
+	st_brillo.set_corner_radius_all(3)
+	brillo.add_theme_stylebox_override("panel", st_brillo)
+	cuerpo.add_child(brillo)
+
+	# Cerradura
+	var ojo = Panel.new()
+	ojo.size = Vector2(12, 12)
+	ojo.position = Vector2(25, 13)
+	ojo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var st_ojo = StyleBoxFlat.new()
+	st_ojo.bg_color = Color("#3d2c54")
+	st_ojo.set_corner_radius_all(6)
+	ojo.add_theme_stylebox_override("panel", st_ojo)
+	cuerpo.add_child(ojo)
+
+	var ranura = Panel.new()
+	ranura.size = Vector2(6, 12)
+	ranura.position = Vector2(28, 21)
+	ranura.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var st_ranura = StyleBoxFlat.new()
+	st_ranura.bg_color = Color("#3d2c54")
+	st_ranura.set_corner_radius_all(3)
+	ranura.add_theme_stylebox_override("panel", st_ranura)
+	cuerpo.add_child(ranura)
+
+func actualizar_selector_niveles():
+	for hijo in capa_niveles.get_children():
+		hijo.queue_free()
+
+	crear_fondo_degradado(capa_niveles)
+
+	var titulo = Label.new()
+	titulo.text = t("elige_nivel")
+	titulo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	titulo.size = Vector2(pantalla.x, 56)
+	titulo.position = Vector2(0, 24)
+	titulo.add_theme_font_override("font", fuente_principal)
+	titulo.add_theme_font_size_override("font_size", 36)
+	titulo.add_theme_color_override("font_color", Color("#ffc8e5"))
+	titulo.add_theme_color_override("font_outline_color", Color("#4a224d"))
+	titulo.add_theme_constant_override("outline_size", 8)
+	capa_niveles.add_child(titulo)
+
+	var btn_volver = Button.new()
+	btn_volver.text = t("menu")
+	btn_volver.size = Vector2(132, 46)
+	btn_volver.position = Vector2(20, 20)
+	btn_volver.add_theme_font_size_override("font_size", 18)
+	aplicar_estilo_pastel(btn_volver, "#b178d2", "#c896e6", "#8c55ad", 22)
+	agregar_brillo_burbuja(btn_volver)
+	agregar_efecto_pop(btn_volver)
+	btn_volver.pressed.connect(mostrar_menu)
+	capa_niveles.add_child(btn_volver)
+
+	var total_paginas = max(1, int(ceil(float(niveles.size()) / float(NIVELES_POR_PAGINA))))
+	pagina_actual = clampi(pagina_actual, 0, total_paginas - 1)
+	var inicio = pagina_actual * NIVELES_POR_PAGINA
+	var fin = min(inicio + NIVELES_POR_PAGINA, niveles.size())
+
+	var columnas = 4
+	var tam_card = 150.0
+	var espacio_x = 28.0
+	var espacio_y = 58.0
+	var total_w = columnas * tam_card + (columnas - 1) * espacio_x
+	var inicio_x = (pantalla.x - total_w) / 2.0
+	var inicio_y = 110.0
+
+	for i in range(inicio, fin):
+		var local_i = i - inicio
+		var col = local_i % columnas
+		var fila = int(local_i / columnas)
+		var pos = Vector2(
+			inicio_x + col * (tam_card + espacio_x),
+			inicio_y + fila * (tam_card + espacio_y)
+		)
+		var datos = niveles[i]
+		var completado = completados.has(i)
+		var desbloqueado = esta_desbloqueado(i)
+
+		var marco = Panel.new()
+		marco.size = Vector2(tam_card + 12, tam_card + 12)
+		marco.position = pos - Vector2(6, 6)
+		var st = StyleBoxFlat.new()
+		if completado:
+			st.bg_color = Color("#ffb4d8")
+		elif desbloqueado:
+			st.bg_color = Color("#b178d2")
+		else:
+			st.bg_color = Color("#4a3a5e")
+		st.set_corner_radius_all(18)
+		marco.add_theme_stylebox_override("panel", st)
+		capa_niveles.add_child(marco)
+
+		if completado:
+			var btn = TextureButton.new()
+			if ResourceLoader.exists(datos["img"]):
+				btn.texture_normal = load(datos["img"])
+			btn.ignore_texture_size = true
+			btn.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_COVERED
+			btn.size = Vector2(tam_card, tam_card)
+			btn.position = pos
+			btn.pressed.connect(iniciar_nivel.bind(i))
+			capa_niveles.add_child(btn)
+		elif desbloqueado:
+			var btn_oculto = Button.new()
+			btn_oculto.text = "?"
+			btn_oculto.size = Vector2(tam_card, tam_card)
+			btn_oculto.position = pos
+			btn_oculto.add_theme_font_size_override("font_size", 58)
+			aplicar_estilo_pastel(btn_oculto, "#3d2c54", "#4f3a6b", "#2a1e38", 16)
+			btn_oculto.add_theme_color_override("font_color", Color("#ffb4d8"))
+			btn_oculto.add_theme_color_override("font_hover_color", Color("#fff0a6"))
+			btn_oculto.add_theme_constant_override("outline_size", 0)
+			btn_oculto.pressed.connect(iniciar_nivel.bind(i))
+			capa_niveles.add_child(btn_oculto)
+		else:
+			var bloqueado = Panel.new()
+			bloqueado.size = Vector2(tam_card, tam_card)
+			bloqueado.position = pos
+			bloqueado.mouse_default_cursor_shape = Control.CURSOR_FORBIDDEN
+			var st_bloq = StyleBoxFlat.new()
+			st_bloq.bg_color = Color("#312344")
+			st_bloq.set_corner_radius_all(16)
+			st_bloq.border_width_left = 2
+			st_bloq.border_width_right = 2
+			st_bloq.border_width_top = 2
+			st_bloq.border_width_bottom = 4
+			st_bloq.border_color = Color("#241835")
+			bloqueado.add_theme_stylebox_override("panel", st_bloq)
+			agregar_icono_candado(bloqueado)
+			capa_niveles.add_child(bloqueado)
+
+		# Pastilla pastel indicando dificultad (3x3 o 4x4)
+		var badge = Panel.new()
+		badge.size = Vector2(46, 22)
+		badge.position = pos + Vector2(tam_card - 50, 6)
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var st_badge = StyleBoxFlat.new()
+		st_badge.bg_color = Color("#a6f3fe") if datos["grid"] == 3 else Color("#d8b4ff")
+		st_badge.set_corner_radius_all(11)
+		st_badge.border_width_bottom = 2
+		st_badge.border_color = Color("#6ec9d9") if datos["grid"] == 3 else Color("#9e72cf")
+		badge.add_theme_stylebox_override("panel", st_badge)
+		capa_niveles.add_child(badge)
+
+		var lbl_badge = Label.new()
+		lbl_badge.text = "%dx%d" % [datos["grid"], datos["grid"]]
+		lbl_badge.size = badge.size
+		lbl_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lbl_badge.add_theme_font_override("font", fuente_principal)
+		lbl_badge.add_theme_font_size_override("font_size", 12)
+		lbl_badge.add_theme_color_override("font_color", Color("#4a224d"))
+		badge.add_child(lbl_badge)
+
+		var etiqueta = Label.new()
+		etiqueta.text = t("nivel") % [i + 1, "★" if completado else ""]
+		etiqueta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		etiqueta.size = Vector2(tam_card, 28)
+		etiqueta.position = pos + Vector2(0, tam_card + 10)
+		etiqueta.add_theme_font_override("font", fuente_principal)
+		etiqueta.add_theme_font_size_override("font_size", 18)
+		if completado:
+			etiqueta.add_theme_color_override("font_color", Color("#fff0a6"))
+		elif desbloqueado:
+			etiqueta.add_theme_color_override("font_color", Color("#f0e4ff"))
+		else:
+			etiqueta.add_theme_color_override("font_color", Color("#9e8ab3"))
+		capa_niveles.add_child(etiqueta)
+
+	# Controles de paginación (abajo centrado)
+	var nav_y = inicio_y + 2.0 * (tam_card + espacio_y) + 10.0
+	var centro_x = pantalla.x / 2.0
+
+	var btn_ant = Button.new()
+	btn_ant.text = "←"
+	btn_ant.size = Vector2(56, 44)
+	btn_ant.position = Vector2(centro_x - 150.0, nav_y)
+	btn_ant.add_theme_font_size_override("font_size", 22)
+	aplicar_estilo_pastel(btn_ant, "#ffb4d8", "#ffcce6", "#e084b2", 22)
+	if pagina_actual > 0:
+		agregar_efecto_pop(btn_ant)
+		btn_ant.pressed.connect(func():
+			pagina_actual -= 1
+			actualizar_selector_niveles()
+		)
+	else:
+		btn_ant.modulate.a = 0.35
+		btn_ant.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	capa_niveles.add_child(btn_ant)
+
+	var lbl_pag = Label.new()
+	lbl_pag.text = t("pagina") % [pagina_actual + 1, total_paginas]
+	lbl_pag.size = Vector2(176, 44)
+	lbl_pag.position = Vector2(centro_x - 88.0, nav_y)
+	lbl_pag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_pag.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl_pag.add_theme_font_override("font", fuente_principal)
+	lbl_pag.add_theme_font_size_override("font_size", 20)
+	lbl_pag.add_theme_color_override("font_color", Color("#f0e4ff"))
+	lbl_pag.add_theme_color_override("font_outline_color", Color("#4a224d"))
+	lbl_pag.add_theme_constant_override("outline_size", 5)
+	capa_niveles.add_child(lbl_pag)
+
+	var btn_sig = Button.new()
+	btn_sig.text = "→"
+	btn_sig.size = Vector2(56, 44)
+	btn_sig.position = Vector2(centro_x + 94.0, nav_y)
+	btn_sig.add_theme_font_size_override("font_size", 22)
+	aplicar_estilo_pastel(btn_sig, "#ffb4d8", "#ffcce6", "#e084b2", 22)
+	if pagina_actual < total_paginas - 1:
+		agregar_efecto_pop(btn_sig)
+		btn_sig.pressed.connect(func():
+			pagina_actual += 1
+			actualizar_selector_niveles()
+		)
+	else:
+		btn_sig.modulate.a = 0.35
+		btn_sig.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	capa_niveles.add_child(btn_sig)
+
+# --- 3. PANTALLA DE JUEGO ---
+func crear_capa_juego():
+	capa_juego = Node2D.new()
+	add_child(capa_juego)
+
+	fondo_juego = TextureRect.new()
+	fondo_juego.size = pantalla
+	fondo_juego.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	fondo_juego.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+
+	var shader = Shader.new()
+	shader.code = """
+	shader_type canvas_item;
+	uniform float blur_radius = 7.0;
+	void fragment() {
+		vec2 ps = TEXTURE_PIXEL_SIZE * blur_radius;
+		vec4 col = vec4(0.0);
+		float count = 0.0;
+		for (float x = -2.0; x <= 2.0; x += 1.0) {
+			for (float y = -2.0; y <= 2.0; y += 1.0) {
+				col += texture(TEXTURE, UV + vec2(x, y) * ps);
+				count += 1.0;
+			}
+		}
+		COLOR = (col / count) * vec4(0.62, 0.56, 0.72, 1.0);
+	}
+	"""
+	var mat = ShaderMaterial.new()
+	mat.shader = shader
+	fondo_juego.material = mat
+	capa_juego.add_child(fondo_juego)
+
+	var marco_tablero = Panel.new()
+	marco_tablero.size = Vector2(BOARD_PX + 18, BOARD_PX + 18)
+	marco_tablero.position = board_offset - Vector2(9, 9)
+	var estilo_marco = StyleBoxFlat.new()
+	estilo_marco.bg_color = Color(0.18, 0.12, 0.25, 0.85)
+	estilo_marco.set_corner_radius_all(18)
+	estilo_marco.border_width_left = 3
+	estilo_marco.border_width_right = 3
+	estilo_marco.border_width_top = 3
+	estilo_marco.border_width_bottom = 3
+	estilo_marco.border_color = Color("#ffb4d8")
+	marco_tablero.add_theme_stylebox_override("panel", estilo_marco)
+	capa_juego.add_child(marco_tablero)
+
+	# Botón Volver a Niveles
+	btn_volver_niveles = Button.new()
+	btn_volver_niveles.size = Vector2(145, 46)
+	btn_volver_niveles.position = Vector2(20, 20)
+	btn_volver_niveles.add_theme_font_size_override("font_size", 18)
+	aplicar_estilo_pastel(btn_volver_niveles, "#b178d2", "#c896e6", "#8c55ad", 22)
+	agregar_brillo_burbuja(btn_volver_niveles)
+	agregar_efecto_pop(btn_volver_niveles)
+	btn_volver_niveles.pressed.connect(mostrar_niveles)
+	capa_juego.add_child(btn_volver_niveles)
+
+	# Botón Revolver piezas
+	btn_revolver = Button.new()
+	btn_revolver.size = Vector2(145, 46)
+	btn_revolver.position = Vector2(20, 78)
+	btn_revolver.add_theme_font_size_override("font_size", 18)
+	aplicar_estilo_pastel(btn_revolver, "#a6f3fe", "#ccf8ff", "#6ec9d9", 22)
+	agregar_brillo_burbuja(btn_revolver)
+	agregar_efecto_pop(btn_revolver)
+	btn_revolver.pressed.connect(_al_presionar_revolver)
+	capa_juego.add_child(btn_revolver)
+	
+	# Botón Vista previa (debajo de ⇄ Revolver)
+	btn_vista = Button.new()
+	btn_vista.size = Vector2(145, 46)
+	btn_vista.position = Vector2(20, 136)
+	btn_vista.add_theme_font_size_override("font_size", 18)
+	aplicar_estilo_pastel(btn_vista, "#fff0a6", "#fff7cc", "#e0cf7a", 22)
+	agregar_brillo_burbuja(btn_vista)
+	agregar_efecto_pop(btn_vista)
+	btn_vista.pressed.connect(_al_presionar_vista)
+	capa_juego.add_child(btn_vista)
+
+	# Botón Siguiente (abajo centrado)
+	boton_siguiente = Button.new()
+	boton_siguiente.size = Vector2(220, 52)
+	boton_siguiente.position = Vector2(
+		board_offset.x + (BOARD_PX - 220) / 2.0,
+		board_offset.y + BOARD_PX + 18
+	)
+	boton_siguiente.add_theme_font_size_override("font_size", 21)
+	aplicar_estilo_pastel(boton_siguiente, "#ffb4d8", "#ffcce6", "#e084b2", 26)
+	agregar_brillo_burbuja(boton_siguiente)
+	agregar_efecto_pop(boton_siguiente)
+	boton_siguiente.visible = false
+	boton_siguiente.pressed.connect(_al_presionar_siguiente)
+	capa_juego.add_child(boton_siguiente)
+
+func crear_boton_sonido():
+	boton_sonido = Button.new()
+	boton_sonido.text = ""
+	boton_sonido.size = Vector2(54, 50)
+	boton_sonido.position = Vector2(pantalla.x - 74, 20)
+	aplicar_estilo_pastel(boton_sonido, "#a6f3fe", "#ccf8ff", "#6ec9d9", 24)
+	agregar_efecto_pop(boton_sonido)
+	boton_sonido.pressed.connect(_alternar_sonido)
+
+	icono_sonido = Control.new()
+	icono_sonido.size = boton_sonido.size
+	icono_sonido.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icono_sonido.draw.connect(_dibujar_icono_sonido)
+	boton_sonido.add_child(icono_sonido)
+
+	add_child(boton_sonido)
+
+# --- CAMBIOS DE PANTALLA ---
+func mostrar_menu():
+	estado = "MENU"
+	capa_menu.visible = true
+	capa_niveles.visible = false
+	capa_juego.visible = false
+
+func mostrar_niveles():
+	estado = "NIVELES"
+	pagina_actual = int(nivel_actual / NIVELES_POR_PAGINA)
+	actualizar_selector_niveles()
+	capa_menu.visible = false
+	capa_niveles.visible = true
+	capa_juego.visible = false
+
+func iniciar_nivel(indice: int):
+	if not esta_desbloqueado(indice):
+		return
+	estado = "JUEGO"
+	nivel_actual = indice
+	capa_menu.visible = false
+	capa_niveles.visible = false
+	capa_juego.visible = true
+	cargar_nivel(nivel_actual)
+
+# --- LÓGICA DEL PUZZLE ---
+func cargar_nivel(indice: int):
+	for hijo in capa_juego.get_children():
+		if hijo is Sprite2D or hijo.has_meta("brillo_victoria"):
+			hijo.queue_free()
+
+	var datos = niveles[indice]
+	grid_size = datos["grid"]
+	tile_px = BOARD_PX / float(grid_size)
+
+	grid.clear()
+	won = false
+	cancelar_vista_previa()
+	empty_pos = Vector2i(grid_size - 1, grid_size - 1)
+	boton_siguiente.visible = false
+
+	if not ResourceLoader.exists(datos["img"]):
+		print("No se encontró la imagen: ", datos["img"])
+		return
+
+	var texture = load(datos["img"])
+	fondo_juego.texture = texture
+
+	var tex_w = texture.get_width() / float(grid_size)
+	var tex_h = texture.get_height() / float(grid_size)
+
+	for y in range(grid_size):
+		for x in range(grid_size):
+			var pos = Vector2i(x, y)
+			var sprite = Sprite2D.new()
+			sprite.texture = texture
+			sprite.centered = false
+			sprite.region_enabled = true
+			sprite.region_rect = Rect2(x * tex_w, y * tex_h, tex_w, tex_h)
+			sprite.scale = Vector2((tile_px - 4) / tex_w, (tile_px - 4) / tex_h)
+			sprite.position = board_offset + Vector2(x * tile_px, y * tile_px)
+			sprite.set_meta("correct_pos", pos)
+			capa_juego.add_child(sprite)
+
+			if pos == empty_pos:
+				sprite.visible = false
+				last_tile = sprite
+				grid[pos] = null
+			else:
+				grid[pos] = sprite
+
+	imagen_completa = Sprite2D.new()
+	imagen_completa.texture = texture
+	imagen_completa.centered = false
+	imagen_completa.position = board_offset
+	imagen_completa.scale = Vector2(BOARD_PX / texture.get_width(), BOARD_PX / texture.get_height())
+	imagen_completa.modulate.a = 0.0
+	capa_juego.add_child(imagen_completa)
+
+	mezclar()
+
+
+func _alternar_sonido():
+	sonido_activo = !sonido_activo
+	if sonido_activo:
+		aplicar_estilo_pastel(boton_sonido, "#a6f3fe", "#ccf8ff", "#6ec9d9", 24)
+	else:
+		aplicar_estilo_pastel(boton_sonido, "#d8c9e8", "#e8dff2", "#a892c2", 24)
+	icono_sonido.queue_redraw()
+
+func _dibujar_icono_sonido():
+	var col = Color("#4a224d") if sonido_activo else Color("#6d5580")
+
+	# Parlante (cuerpo redondeado + cono)
+	icono_sonido.draw_rect(Rect2(Vector2(16.5, 19.5), Vector2(4.0, 8.0)), col)
+	icono_sonido.draw_rect(Rect2(Vector2(15.0, 21.0), Vector2(2.0, 5.0)), col)
+	icono_sonido.draw_circle(Vector2(16.5, 21.0), 1.5, col)
+	icono_sonido.draw_circle(Vector2(16.5, 26.0), 1.5, col)
+
+	var cono = PackedVector2Array([
+		Vector2(19.5, 19.5),
+		Vector2(26.5, 14.2),
+		Vector2(26.5, 32.8),
+		Vector2(19.5, 27.5)
+	])
+	icono_sonido.draw_colored_polygon(cono, col)
+	icono_sonido.draw_line(Vector2(19.5, 19.5), Vector2(26.5, 14.2), col, 1.5, true)
+	icono_sonido.draw_line(Vector2(26.5, 32.8), Vector2(19.5, 27.5), col, 1.5, true)
+
+	if sonido_activo:
+		# Ondas suaves
+		var centro = Vector2(27.0, 23.5)
+		for radio in [5.5, 10.5]:
+			icono_sonido.draw_arc(centro, radio, -0.78, 0.78, 18, col, 3.0, true)
+			for ang in [-0.78, 0.78]:
+				icono_sonido.draw_circle(centro + Vector2(cos(ang), sin(ang)) * radio, 1.5, col)
+	else:
+		# "X" redondeada al silenciar
+		var p1 = Vector2(30.5, 19.5)
+		var p2 = Vector2(38.5, 27.5)
+		var p3 = Vector2(38.5, 19.5)
+		var p4 = Vector2(30.5, 27.5)
+		icono_sonido.draw_line(p1, p2, col, 3.2, true)
+		icono_sonido.draw_line(p3, p4, col, 3.2, true)
+		for p in [p1, p2, p3, p4]:
+			icono_sonido.draw_circle(p, 1.6, col)
+
+func _al_presionar_siguiente():
+	nivel_actual = (nivel_actual + 1) % niveles.size()
+	cargar_nivel(nivel_actual)
+
+func _al_presionar_revolver():
+	if won:
+		cargar_nivel(nivel_actual)
+	else:
+		cancelar_vista_previa()
+		mezclar()
+		tocar_sonido_arrastre()
+
+func mezclar():
+	var dirs = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	var anterior = Vector2i(-1, -1)
+	var pasos = 60 if grid_size == 3 else 140
+	for i in range(pasos):
+		var vecinos = []
+		for d in dirs:
+			var n = empty_pos + d
+			if n.x >= 0 and n.x < grid_size and n.y >= 0 and n.y < grid_size and n != anterior:
+				vecinos.append(n)
+		anterior = empty_pos
+		mover_pieza(vecinos.pick_random(), false)
+
+func _input(event):
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_G or event.keycode == KEY_G:
+			print("G detectada | estado=", estado, " won=", won, " vista=", mostrando_vista)
+			if OS.is_debug_build() and estado == "JUEGO" and not won and not mostrando_vista:
+				revisar_victoria(true)
+			return
+
+	if estado != "JUEGO" or won or mostrando_vista:
+		return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var local_pos = event.position - board_offset
+		var gx = int(floor(local_pos.x / tile_px))
+		var gy = int(floor(local_pos.y / tile_px))
+		if gx >= 0 and gx < grid_size and gy >= 0 and gy < grid_size:
+			var clicked = Vector2i(gx, gy)
+			if abs(clicked.x - empty_pos.x) + abs(clicked.y - empty_pos.y) == 1:
+				mover_pieza(clicked, true)
+				revisar_victoria()
+
+func mover_pieza(pos: Vector2i, animar: bool):
+	var tile = grid[pos]
+	grid[empty_pos] = tile
+	grid[pos] = null
+	var destino = board_offset + Vector2(empty_pos.x * tile_px, empty_pos.y * tile_px)
+	if animar:
+		create_tween().tween_property(tile, "position", destino, 0.12)
+		tocar_sonido_arrastre()
+	else:
+		tile.position = destino
+	empty_pos = pos
+
+func revisar_victoria(forzar: bool = false):
+	if not forzar:
+		for pos in grid:
+			var tile = grid[pos]
+			if tile != null and tile.get_meta("correct_pos") != pos:
+				return
+	won = true
+	completados[nivel_actual] = true
+	guardar_progreso()
+	last_tile.visible = true
+	tocar_sonido_victoria()
+
+	if tween_vista != null and tween_vista.is_valid():
+		tween_vista.kill()
+	mostrando_vista = false
+
+	print("Victoria activada -> lanzando brillos")
+	lanzar_brillos_victoria()
+
+	var tween = create_tween()
+	tween.tween_property(imagen_completa, "modulate:a", 1.0, 0.4)
+
+	boton_siguiente.visible = true
+	boton_siguiente.modulate.a = 0.0
+	create_tween().tween_property(boton_siguiente, "modulate:a", 1.0, 0.4)
+
+func tocar_sonido_arrastre():
+	if not sonido_activo:
+		return
+	var player = AudioStreamPlayer.new()
+	var stream = AudioStreamGenerator.new()
+	stream.mix_rate = 44100.0
+	stream.buffer_length = 0.15
+	player.stream = stream
+	player.volume_db = -12.0
+	add_child(player)
+	player.play()
+
+	var playback = player.get_stream_playback() as AudioStreamGeneratorPlayback
+	var duracion = 0.08
+	var total = min(int(stream.mix_rate * duracion), playback.get_frames_available())
+	var fase = 0.0
+
+	for i in range(total):
+		var t_val = float(i) / float(total)
+		var freq = lerp(260.0, 420.0, t_val)
+		var env = sin(t_val * PI) * 0.35
+		fase += freq / stream.mix_rate
+		var muestra = sin(fase * TAU) * env
+		playback.push_frame(Vector2(muestra, muestra))
+
+	get_tree().create_timer(0.2).timeout.connect(player.queue_free)
+
+func tocar_sonido_victoria():
+	if not sonido_activo:
+		return
+	var player = AudioStreamPlayer.new()
+	var stream = AudioStreamGenerator.new()
+	stream.mix_rate = 44100.0
+	stream.buffer_length = 1.2
+	player.stream = stream
+	player.volume_db = -8.0
+	add_child(player)
+	player.play()
+
+	var playback = player.get_stream_playback() as AudioStreamGeneratorPlayback
+	var notas = [523.25, 659.25, 783.99, 1046.50]
+	var muestras_nota = int(stream.mix_rate * 0.12)
+	var total = min(int(stream.mix_rate * 1.0), playback.get_frames_available())
+	var fase = 0.0
+
+	for i in range(total):
+		var idx = min(int(i / muestras_nota), notas.size() - 1)
+		var freq = notas[idx]
+		var t_nota = float(i - idx * muestras_nota) / stream.mix_rate
+		var env = exp(-t_nota * (5.0 if idx < notas.size() - 1 else 3.0))
+		fase += freq / stream.mix_rate
+		var muestra = sin(fase * TAU) * env * 0.4
+		playback.push_frame(Vector2(muestra, muestra))
+
+	get_tree().create_timer(1.3).timeout.connect(player.queue_free)
+
+func guardar_progreso():
+	var config = ConfigFile.new()
+	config.set_value("juego", "completados", completados.keys())
+	config.set_value("juego", "idioma", idioma)
+	config.save(RUTA_GUARDADO)
+
+func cargar_progreso():
+	var config = ConfigFile.new()
+	if config.load(RUTA_GUARDADO) == OK:
+		var lista = config.get_value("juego", "completados", [])
+		completados.clear()
+		for i in lista:
+			completados[int(i)] = true
+		var lang = config.get_value("juego", "idioma", "es")
+		idioma = lang if TEXTOS.has(lang) else "es"
+
+func _al_presionar_vista():
+	if won or mostrando_vista or not is_instance_valid(imagen_completa):
+		return
+	mostrando_vista = true
+	tween_vista = create_tween()
+	tween_vista.tween_property(imagen_completa, "modulate:a", 0.96, 0.15)
+	tween_vista.tween_interval(1.1)
+	tween_vista.tween_property(imagen_completa, "modulate:a", 0.0, 0.25)
+	tween_vista.finished.connect(func(): mostrando_vista = false)
+
+func cancelar_vista_previa():
+	if tween_vista != null and tween_vista.is_valid():
+		tween_vista.kill()
+	mostrando_vista = false
+	if is_instance_valid(imagen_completa):
+		imagen_completa.modulate.a = 0.0
+
+func crear_poligono_estrella(radio_ext: float, radio_int: float) -> PackedVector2Array:
+	var pts = PackedVector2Array()
+	for i in range(8):
+		var ang = i * PI / 4.0
+		var r = radio_ext if i % 2 == 0 else radio_int
+		pts.append(Vector2(cos(ang) * r, sin(ang) * r))
+	return pts
+
+func lanzar_brillos_victoria():
+	var colores = [
+		Color("#ffb4d8"),
+		Color("#a6f3fe"),
+		Color("#fff0a6"),
+		Color("#d8b4ff"),
+		Color("#ffffff")
+	]
+	var centro = board_offset + Vector2(BOARD_PX / 2.0, BOARD_PX / 2.0)
+
+	for i in range(40):
+		var estrella = Polygon2D.new()
+		estrella.set_meta("brillo_victoria", true)
+		estrella.z_as_relative = false
+		estrella.z_index = 50
+		estrella.color = colores[i % colores.size()]
+		var tam = randf_range(12.0, 24.0)
+		estrella.polygon = crear_poligono_estrella(tam, tam * 0.35)
+		estrella.scale = Vector2(0.1, 0.1)
+
+		var origen = centro
+		var destino = centro
+		if i % 2 == 0:
+			var ang = randf_range(0.0, TAU)
+			origen = centro + Vector2(cos(ang), sin(ang)) * randf_range(35.0, 145.0)
+			destino = origen + Vector2(cos(ang), sin(ang)) * randf_range(130.0, 270.0)
+		else:
+			var lado = i % 4
+			if lado == 0:
+				origen = board_offset + Vector2(randf_range(0.0, BOARD_PX), 0.0)
+				destino = origen + Vector2(randf_range(-45.0, 45.0), randf_range(-100.0, -40.0))
+			elif lado == 1:
+				origen = board_offset + Vector2(randf_range(0.0, BOARD_PX), BOARD_PX)
+				destino = origen + Vector2(randf_range(-45.0, 45.0), randf_range(35.0, 95.0))
+			elif lado == 2:
+				origen = board_offset + Vector2(0.0, randf_range(0.0, BOARD_PX))
+				destino = origen + Vector2(randf_range(-100.0, -40.0), randf_range(-45.0, 45.0))
+			else:
+				origen = board_offset + Vector2(BOARD_PX, randf_range(0.0, BOARD_PX))
+				destino = origen + Vector2(randf_range(40.0, 100.0), randf_range(-45.0, 45.0))
+
+		estrella.position = origen
+		capa_juego.add_child(estrella)
+
+		var retardo = randf_range(0.0, 0.25)
+		var duracion = randf_range(1.0, 1.6)
+		var escala_final = randf_range(0.9, 1.35)
+
+		var tw_mov = estrella.create_tween()
+		tw_mov.tween_property(estrella, "position", destino, duracion).set_delay(retardo).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+		var tw_rot = estrella.create_tween()
+		tw_rot.tween_property(estrella, "rotation", randf_range(-PI, PI), duracion).set_delay(retardo)
+
+		var tw_esc = estrella.create_tween()
+		tw_esc.tween_interval(retardo)
+		tw_esc.tween_property(estrella, "scale", Vector2.ONE * escala_final, duracion * 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw_esc.tween_property(estrella, "modulate:a", 0.0, duracion * 0.5).set_delay(duracion * 0.25)
+		tw_esc.tween_callback(estrella.queue_free)
+
+	print("Brillos creados correctamente")

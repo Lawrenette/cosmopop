@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://5jssurpn6kjq"]
+
+[ext_resource type="Script" uid="uid://cub6ifjg1was2" path="res://tablero.gd" id="1_adh7g"]
+
+[node name="Tablero" type="Node2D" unique_id=1537512738]
+script = ExtResource("1_adh7g")
