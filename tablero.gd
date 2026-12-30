@@ -337,41 +337,62 @@ func aplicar_estilo_pastel(btn: Button, color_normal: String, color_hover: Strin
 	btn.add_theme_color_override("font_outline_color", Color(1.0, 1.0, 1.0, 0.55))
 	btn.add_theme_constant_override("outline_size", 2)
 
+	var col_norm = Color(color_normal)
+
 	var normal = StyleBoxFlat.new()
-	normal.bg_color = Color(color_normal)
+	normal.bg_color = col_norm
 	normal.set_corner_radius_all(radio)
 	normal.border_width_left = 3
 	normal.border_width_right = 3
 	normal.border_width_top = 3
 	normal.border_width_bottom = 6
 	normal.border_color = Color(color_borde)
-	normal.shadow_color = Color(0.14, 0.06, 0.24, 0.35)
+	normal.shadow_color = Color(0.14, 0.06, 0.24, 0.32)
 	normal.shadow_size = 8
 	normal.shadow_offset = Vector2(0, 4)
+	normal.content_margin_top = 0
+	normal.content_margin_bottom = 2
 
 	var hover = normal.duplicate()
 	hover.bg_color = Color(color_hover)
+	hover.shadow_size = 10
+	hover.shadow_offset = Vector2(0, 5)
 
 	var pressed = normal.duplicate()
-	pressed.bg_color = Color("#d8b4ff")
+	pressed.bg_color = col_norm.darkened(0.06)
+	pressed.border_width_top = 5
 	pressed.border_width_bottom = 3
+	pressed.content_margin_top = 2
+	pressed.content_margin_bottom = 0
+	pressed.shadow_size = 4
+	pressed.shadow_offset = Vector2(0, 2)
 
 	btn.add_theme_stylebox_override("normal", normal)
 	btn.add_theme_stylebox_override("hover", hover)
 	btn.add_theme_stylebox_override("pressed", pressed)
 	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
-func agregar_brillo_burbuja(btn: Button):
-	var brillo = Panel.new()
-	brillo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var ancho = btn.size.x * 0.56
-	brillo.size = Vector2(ancho, 5)
-	brillo.position = Vector2((btn.size.x - ancho) / 2.0, 6)
-	var st = StyleBoxFlat.new()
-	st.bg_color = Color(1.0, 1.0, 1.0, 0.45)
-	st.set_corner_radius_all(4)
-	brillo.add_theme_stylebox_override("panel", st)
-	btn.add_child(brillo)
+	# Borde interior superior sutil siguiendo la curva del botón (sin barra rígida)
+	var brillo = btn.get_node_or_null("brillo_sutil") as Panel
+	if brillo == null:
+		brillo = Panel.new()
+		brillo.name = "brillo_sutil"
+		brillo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(brillo)
+	brillo.position = Vector2(3, 3)
+	brillo.size = Vector2(maxf(0.0, btn.size.x - 6.0), maxf(0.0, btn.size.y - 9.0))
+	var st_brillo = StyleBoxFlat.new()
+	st_brillo.bg_color = Color(0, 0, 0, 0)
+	st_brillo.border_width_top = 2
+	var radio_int = maxi(0, radio - 3)
+	st_brillo.corner_radius_top_left = radio_int
+	st_brillo.corner_radius_top_right = radio_int
+	var alpha_brillo = 0.30 if col_norm.get_luminance() > 0.45 else 0.06
+	st_brillo.border_color = Color(1.0, 1.0, 1.0, alpha_brillo)
+	brillo.add_theme_stylebox_override("panel", st_brillo)
+
+func agregar_brillo_burbuja(_btn: Button):
+	pass
 
 func agregar_efecto_pop(btn: Button):
 	btn.pivot_offset = btn.size / 2.0
@@ -401,15 +422,17 @@ func actualizar_textos():
 
 	if idioma == "es":
 		aplicar_estilo_pastel(btn_es, "#fff0a6", "#fff7cc", "#e0cf7a", 22)
-		aplicar_estilo_pastel(btn_en, "#5a4475", "#705591", "#3d2c54", 22)
-		btn_en.add_theme_color_override("font_color", Color("#f0e4ff"))
+		aplicar_estilo_pastel(btn_en, "#534173", "#645089", "#3a2b56", 22)
+		btn_en.add_theme_color_override("font_color", Color("#f2eaff"))
 		btn_en.add_theme_color_override("font_hover_color", Color("#ffffff"))
+		btn_en.add_theme_color_override("font_pressed_color", Color("#e6d8ff"))
 		btn_en.add_theme_constant_override("outline_size", 0)
 	else:
 		aplicar_estilo_pastel(btn_en, "#fff0a6", "#fff7cc", "#e0cf7a", 22)
-		aplicar_estilo_pastel(btn_es, "#5a4475", "#705591", "#3d2c54", 22)
-		btn_es.add_theme_color_override("font_color", Color("#f0e4ff"))
+		aplicar_estilo_pastel(btn_es, "#534173", "#645089", "#3a2b56", 22)
+		btn_es.add_theme_color_override("font_color", Color("#f2eaff"))
 		btn_es.add_theme_color_override("font_hover_color", Color("#ffffff"))
+		btn_es.add_theme_color_override("font_pressed_color", Color("#e6d8ff"))
 		btn_es.add_theme_constant_override("outline_size", 0)
 
 func _dibujar_decoracion_titulo():
