@@ -8,6 +8,8 @@ const NIVELES_POR_PAGINA = 8
 var grid_size = 3
 var pagina_actual = 0
 const BOARD_PX = 480.0
+const TITULO_NIVEL_ALTO = 44.0
+const TITULO_NIVEL_GAP = 16.0
 const RUTA_GUARDADO = "user://progreso.cfg"
 const NOMBRE_JUEGO = "PUZZLE COSMOPOP"
 
@@ -67,6 +69,7 @@ var capa_juego: Node2D
 var fondo_juego: TextureRect
 
 var lbl_titulo_menu: Label
+var titulo_nivel: Label
 var btn_jugar: Button
 var btn_niveles_menu: Button
 var btn_es: Button
@@ -86,7 +89,7 @@ func _ready():
 	pantalla = get_viewport_rect().size
 	board_offset = Vector2(
 		(pantalla.x - BOARD_PX) / 2.0,
-		(pantalla.y - BOARD_PX) / 2.0 - 25.0
+		(pantalla.y - BOARD_PX) / 2.0 + (TITULO_NIVEL_ALTO + TITULO_NIVEL_GAP) / 2.0
 	)
 	crear_menu()
 	crear_selector_niveles()
@@ -332,6 +335,7 @@ func actualizar_textos():
 	btn_revolver.text = t("revolver")
 	btn_vista.text = t("vista")
 	boton_siguiente.text = t("siguiente")
+	actualizar_titulo_nivel()
 
 	if idioma == "es":
 		aplicar_estilo_pastel(btn_es, "#fff0a6", "#fff7cc", "#e0cf7a", 22)
@@ -729,6 +733,20 @@ func crear_capa_juego():
 	marco_tablero.add_theme_stylebox_override("panel", estilo_marco)
 	capa_juego.add_child(marco_tablero)
 
+	# Título del nivel actual sobre el tablero
+	titulo_nivel = Label.new()
+	titulo_nivel.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	titulo_nivel.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	titulo_nivel.size = Vector2(BOARD_PX, TITULO_NIVEL_ALTO)
+	titulo_nivel.position = Vector2(board_offset.x, board_offset.y - TITULO_NIVEL_GAP - TITULO_NIVEL_ALTO)
+	titulo_nivel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	titulo_nivel.add_theme_font_override("font", fuente_principal)
+	titulo_nivel.add_theme_font_size_override("font_size", 34)
+	titulo_nivel.add_theme_color_override("font_color", Color("#ffc8e5"))
+	titulo_nivel.add_theme_color_override("font_outline_color", Color("#4a224d"))
+	titulo_nivel.add_theme_constant_override("outline_size", 7)
+	capa_juego.add_child(titulo_nivel)
+
 	# Botón Volver a Niveles
 	btn_volver_niveles = Button.new()
 	btn_volver_niveles.size = Vector2(145, 46)
@@ -830,6 +848,12 @@ func iniciar_nivel(indice: int):
 	cargar_nivel(nivel_actual)
 
 # --- LÓGICA DEL PUZZLE ---
+func actualizar_titulo_nivel():
+	if titulo_nivel == null:
+		return
+	var marca = "★" if completados.has(nivel_actual) else ""
+	titulo_nivel.text = (t("nivel") % [nivel_actual + 1, marca]).strip_edges()
+
 func cargar_nivel(indice: int):
 	for hijo in capa_juego.get_children():
 		if hijo is Sprite2D or hijo.has_meta("brillo_victoria"):
@@ -844,6 +868,7 @@ func cargar_nivel(indice: int):
 	cancelar_vista_previa()
 	empty_pos = Vector2i(grid_size - 1, grid_size - 1)
 	boton_siguiente.visible = false
+	actualizar_titulo_nivel()
 
 	if not ResourceLoader.exists(datos["img"]):
 		print("No se encontró la imagen: ", datos["img"])
@@ -997,6 +1022,7 @@ func revisar_victoria(forzar: bool = false):
 	won = true
 	completados[nivel_actual] = true
 	guardar_progreso()
+	actualizar_titulo_nivel()
 	last_tile.visible = true
 	tocar_sonido_victoria()
 
