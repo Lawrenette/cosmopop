@@ -57,6 +57,9 @@ const TEXTOS = {
 		"volver_niveles": "← Niveles",
 		"revolver": "⇄ Revolver",
 		"vista": "Vista previa",
+		"deshacer": "↩ Deshacer",
+		"movs": "Movs: %d",
+		"record": "Récord: %d",
 		"siguiente": "Siguiente  ➜",
 		"nivel": "Nivel %d %s",
 		"pagina": "Página %d / %d",
@@ -70,6 +73,9 @@ const TEXTOS = {
 		"volver_niveles": "← Levels",
 		"revolver": "⇄ Shuffle",
 		"vista": "Preview",
+		"deshacer": "↩ Undo",
+		"movs": "Moves: %d",
+		"record": "Best: %d",
 		"siguiente": "Next  ➜",
 		"nivel": "Level %d %s",
 		"pagina": "Page %d / %d",
@@ -88,6 +94,10 @@ var last_tile: Sprite2D
 var imagen_completa: Sprite2D
 var sonido_activo = true
 var won = false
+var mejores_movs = {}
+var movimientos = 0
+var historial_movs: Array[Vector2i] = []
+var arrastrando_mouse = false
 
 var fuente_principal: Font
 var tiempo_anim = 0.0
@@ -113,6 +123,8 @@ var btn_en: Button
 var btn_salir: Button
 var btn_volver_niveles: Button
 var btn_revolver: Button
+var btn_deshacer: Button
+var lbl_movimientos: Label
 var boton_siguiente: Button
 var boton_sonido: Button
 
@@ -530,6 +542,7 @@ func agregar_efecto_pop(btn: Button):
 	btn.mouse_exited.connect(func():
 		create_tween().tween_property(btn, "scale", Vector2.ONE, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	)
+	btn.pressed.connect(tocar_sonido_clic)
 
 # --- IDIOMA ---
 func cambiar_idioma(nuevo: String):
@@ -543,9 +556,11 @@ func actualizar_textos():
 	btn_volver_niveles.text = t("volver_niveles")
 	btn_revolver.text = t("revolver")
 	btn_vista.text = t("vista")
+	btn_deshacer.text = t("deshacer")
 	boton_siguiente.text = t("siguiente")
 	btn_salir.text = t("salir")
 	actualizar_titulo_nivel()
+	actualizar_ui_movimientos()
 
 	if idioma == "es":
 		aplicar_estilo_pastel(btn_es, "#fff0a6", "#fff7cc", "#e0cf7a", 22)
@@ -1292,6 +1307,31 @@ func crear_capa_juego():
 	btn_vista.pressed.connect(_al_presionar_vista)
 	capa_juego.add_child(btn_vista)
 
+	# Botón Deshacer (debajo de Vista previa)
+	btn_deshacer = Button.new()
+	btn_deshacer.size = Vector2(145, 46)
+	btn_deshacer.position = Vector2(20, 194)
+	btn_deshacer.add_theme_font_size_override("font_size", 18)
+	aplicar_estilo_pastel(btn_deshacer, "#d8b4ff", "#e8d2ff", "#a87fd4", 22)
+	agregar_brillo_burbuja(btn_deshacer)
+	agregar_efecto_pop(btn_deshacer)
+	btn_deshacer.pressed.connect(_al_presionar_deshacer)
+	capa_juego.add_child(btn_deshacer)
+
+	# Contador de movimientos y récord
+	lbl_movimientos = Label.new()
+	lbl_movimientos.size = Vector2(145, 56)
+	lbl_movimientos.position = Vector2(20, 254)
+	lbl_movimientos.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_movimientos.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	lbl_movimientos.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl_movimientos.add_theme_font_override("font", fuente_principal)
+	lbl_movimientos.add_theme_font_size_override("font_size", 16)
+	lbl_movimientos.add_theme_color_override("font_color", Color("#f0e4ff"))
+	lbl_movimientos.add_theme_color_override("font_outline_color", Color("#4a224d"))
+	lbl_movimientos.add_theme_constant_override("outline_size", 5)
+	capa_juego.add_child(lbl_movimientos)
+
 	# Botón Siguiente (abajo centrado)
 	boton_siguiente = Button.new()
 	boton_siguiente.size = Vector2(220, BOTON_SIG_ALTO)
@@ -1312,7 +1352,10 @@ func crear_boton_sonido():
 	boton_sonido.text = ""
 	boton_sonido.size = Vector2(54, 50)
 	boton_sonido.position = Vector2(pantalla.x - 74, 20)
-	aplicar_estilo_pastel(boton_sonido, "#a6f3fe", "#ccf8ff", "#6ec9d9", 24)
+	if sonido_activo:
+		aplicar_estilo_pastel(boton_sonido, "#a6f3fe", "#ccf8ff", "#6ec9d9", 24)
+	else:
+		aplicar_estilo_pastel(boton_sonido, "#d8c9e8", "#e8dff2", "#a892c2", 24)
 	agregar_efecto_pop(boton_sonido)
 	boton_sonido.pressed.connect(_alternar_sonido)
 
@@ -1366,6 +1409,17 @@ func actualizar_titulo_nivel():
 	var marca = "★" if completados.has(nivel_actual) else ""
 	titulo_nivel.text = (t("nivel") % [nivel_actual + 1, marca]).strip_edges()
 
+func actualizar_ui_movimientos():
+	if lbl_movimientos != null:
+		var texto = t("movs") % movimientos
+		if mejores_movs.has(nivel_actual):
+			texto += "\n" + (t("record") % int(mejores_movs[nivel_actual]))
+		lbl_movimientos.text = texto
+	if btn_deshacer != null:
+		var puede = (not won) and historial_movs.size() > 0
+		btn_deshacer.disabled = not puede
+		btn_deshacer.modulate.a = 1.0 if puede else 0.45
+
 func cargar_nivel(indice: int):
 	for hijo in capa_juego.get_children():
 		if hijo is Sprite2D or hijo.has_meta("brillo_victoria"):
@@ -1377,6 +1431,9 @@ func cargar_nivel(indice: int):
 
 	grid.clear()
 	won = false
+	movimientos = 0
+	historial_movs.clear()
+	arrastrando_mouse = false
 	cancelar_vista_previa()
 	empty_pos = Vector2i(grid_size - 1, grid_size - 1)
 	boton_siguiente.visible = false
@@ -1421,6 +1478,7 @@ func cargar_nivel(indice: int):
 	capa_juego.add_child(imagen_completa)
 
 	mezclar()
+	actualizar_ui_movimientos()
 
 
 func _alternar_sonido():
@@ -1430,6 +1488,7 @@ func _alternar_sonido():
 	else:
 		aplicar_estilo_pastel(boton_sonido, "#d8c9e8", "#e8dff2", "#a892c2", 24)
 	icono_sonido.queue_redraw()
+	guardar_progreso()
 
 func _dibujar_icono_sonido():
 	var col = Color("#4a224d") if sonido_activo else Color("#6d5580")
@@ -1477,52 +1536,131 @@ func _al_presionar_revolver():
 		cargar_nivel(nivel_actual)
 	else:
 		cancelar_vista_previa()
+		movimientos = 0
+		historial_movs.clear()
 		mezclar()
-		tocar_sonido_arrastre()
+		actualizar_ui_movimientos()
+		tocar_sonido_arrastre(false)
+
+func _al_presionar_deshacer():
+	if won or mostrando_vista or historial_movs.is_empty():
+		return
+	var pos_volver: Vector2i = historial_movs.pop_back()
+	movimientos = maxi(0, movimientos - 1)
+	mover_pieza(pos_volver, true)
+	actualizar_ui_movimientos()
+
+func contar_desordenadas() -> int:
+	var cuenta = 0
+	for pos in grid:
+		var tile = grid[pos]
+		if tile != null and tile.get_meta("correct_pos") != pos:
+			cuenta += 1
+	return cuenta
 
 func mezclar():
 	var dirs = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 	var anterior = Vector2i(-1, -1)
-	var pasos = 60 if grid_size == 3 else 140
-	for i in range(pasos):
-		var vecinos = []
-		for d in dirs:
-			var n = empty_pos + d
-			if n.x >= 0 and n.x < grid_size and n.y >= 0 and n.y < grid_size and n != anterior:
-				vecinos.append(n)
-		anterior = empty_pos
-		mover_pieza(vecinos.pick_random(), false)
+	var pasos_base = 60 if grid_size == 3 else 140
+	var min_desorden = grid_size * grid_size - 2
+
+	for intento in range(6):
+		var pasos = pasos_base if intento == 0 else 24
+		for i in range(pasos):
+			var vecinos = []
+			for d in dirs:
+				var n = empty_pos + d
+				if n.x >= 0 and n.x < grid_size and n.y >= 0 and n.y < grid_size and n != anterior:
+					vecinos.append(n)
+			anterior = empty_pos
+			mover_pieza(vecinos.pick_random(), false)
+		if contar_desordenadas() >= min_desorden:
+			break
+
+func intentar_mover_jugador(pos: Vector2i) -> bool:
+	if pos.x < 0 or pos.x >= grid_size or pos.y < 0 or pos.y >= grid_size:
+		return false
+	if abs(pos.x - empty_pos.x) + abs(pos.y - empty_pos.y) != 1:
+		return false
+	historial_movs.append(empty_pos)
+	movimientos += 1
+	mover_pieza(pos, true)
+	actualizar_ui_movimientos()
+	revisar_victoria()
+	return true
 
 func _input(event):
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_G or event.keycode == KEY_G:
-			print("G detectada | estado=", estado, " won=", won, " vista=", mostrando_vista)
 			if OS.is_debug_build() and estado == "JUEGO" and not won and not mostrando_vista:
 				revisar_victoria(true)
 			return
+		if estado == "JUEGO":
+			if event.keycode == KEY_ESCAPE:
+				mostrar_niveles()
+				return
+			if not won and not mostrando_vista:
+				if event.keycode == KEY_Z or event.physical_keycode == KEY_Z:
+					_al_presionar_deshacer()
+					return
+				var dir = Vector2i.ZERO
+				if event.keycode == KEY_UP or event.physical_keycode == KEY_W:
+					dir = Vector2i(0, 1)
+				elif event.keycode == KEY_DOWN or event.physical_keycode == KEY_S:
+					dir = Vector2i(0, -1)
+				elif event.keycode == KEY_LEFT or event.physical_keycode == KEY_A:
+					dir = Vector2i(1, 0)
+				elif event.keycode == KEY_RIGHT or event.physical_keycode == KEY_D:
+					dir = Vector2i(-1, 0)
+				if dir != Vector2i.ZERO:
+					intentar_mover_jugador(empty_pos + dir)
+					return
 
 	if estado != "JUEGO" or won or mostrando_vista:
+		arrastrando_mouse = false
 		return
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		arrastrando_mouse = event.pressed
+		if event.pressed:
+			var local_pos = event.position - board_offset
+			var gx = int(floor(local_pos.x / tile_px))
+			var gy = int(floor(local_pos.y / tile_px))
+			intentar_mover_jugador(Vector2i(gx, gy))
+	elif event is InputEventMouseMotion and arrastrando_mouse:
 		var local_pos = event.position - board_offset
 		var gx = int(floor(local_pos.x / tile_px))
 		var gy = int(floor(local_pos.y / tile_px))
-		if gx >= 0 and gx < grid_size and gy >= 0 and gy < grid_size:
-			var clicked = Vector2i(gx, gy)
-			if abs(clicked.x - empty_pos.x) + abs(clicked.y - empty_pos.y) == 1:
-				mover_pieza(clicked, true)
-				revisar_victoria()
+		intentar_mover_jugador(Vector2i(gx, gy))
 
 func mover_pieza(pos: Vector2i, animar: bool):
-	var tile = grid[pos]
-	grid[empty_pos] = tile
+	var tile: Sprite2D = grid[pos]
+	var destino_grid = empty_pos
+	grid[destino_grid] = tile
 	grid[pos] = null
-	var destino = board_offset + Vector2(empty_pos.x * tile_px, empty_pos.y * tile_px)
+	var destino = board_offset + Vector2(destino_grid.x * tile_px, destino_grid.y * tile_px)
+	if tile.has_meta("tween_mov"):
+		var tw_prev = tile.get_meta("tween_mov") as Tween
+		if tw_prev != null and tw_prev.is_valid():
+			tw_prev.kill()
 	if animar:
-		create_tween().tween_property(tile, "position", destino, 0.12)
-		tocar_sonido_arrastre()
+		var tw = create_tween()
+		tw.tween_property(tile, "position", destino, 0.13).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tile.set_meta("tween_mov", tw)
+		var encajo = (destino_grid == tile.get_meta("correct_pos"))
+		tocar_sonido_arrastre(encajo)
+		if encajo:
+			if tile.has_meta("tween_flash"):
+				var tw_fprev = tile.get_meta("tween_flash") as Tween
+				if tw_fprev != null and tw_fprev.is_valid():
+					tw_fprev.kill()
+			tile.modulate = Color(1.22, 1.18, 1.26, 1.0)
+			var tw_f = create_tween()
+			tw_f.tween_property(tile, "modulate", Color.WHITE, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			tile.set_meta("tween_flash", tw_f)
 	else:
 		tile.position = destino
+		tile.modulate = Color.WHITE
 	empty_pos = pos
 
 func revisar_victoria(forzar: bool = false):
@@ -1532,9 +1670,14 @@ func revisar_victoria(forzar: bool = false):
 			if tile != null and tile.get_meta("correct_pos") != pos:
 				return
 	won = true
+	arrastrando_mouse = false
 	completados[nivel_actual] = true
+	if not forzar and movimientos > 0:
+		if not mejores_movs.has(nivel_actual) or movimientos < int(mejores_movs[nivel_actual]):
+			mejores_movs[nivel_actual] = movimientos
 	guardar_progreso()
 	actualizar_titulo_nivel()
+	actualizar_ui_movimientos()
 	last_tile.visible = true
 	tocar_sonido_victoria()
 
@@ -1542,7 +1685,6 @@ func revisar_victoria(forzar: bool = false):
 		tween_vista.kill()
 	mostrando_vista = false
 
-	print("Victoria activada -> lanzando brillos")
 	lanzar_brillos_victoria()
 
 	var tween = create_tween()
@@ -1552,32 +1694,107 @@ func revisar_victoria(forzar: bool = false):
 	boton_siguiente.modulate.a = 0.0
 	create_tween().tween_property(boton_siguiente, "modulate:a", 1.0, 0.4)
 
-func tocar_sonido_arrastre():
+func tocar_sonido_clic():
 	if not sonido_activo:
 		return
 	var player = AudioStreamPlayer.new()
 	var stream = AudioStreamGenerator.new()
 	stream.mix_rate = 44100.0
-	stream.buffer_length = 0.15
+	stream.buffer_length = 0.16
 	player.stream = stream
-	player.volume_db = -12.0
+	player.volume_db = -15.5
 	add_child(player)
 	player.play()
 
 	var playback = player.get_stream_playback() as AudioStreamGeneratorPlayback
-	var duracion = 0.08
+	var duracion = 0.11
 	var total = min(int(stream.mix_rate * duracion), playback.get_frames_available())
-	var fase = 0.0
+	var notas_estrella = [1046.50, 1174.66, 1318.51, 1567.98]
+	var base_freq: float = notas_estrella.pick_random() * randf_range(0.97, 1.03)
+	var fase_l = 0.0
+	var fase_r = 0.0
+	var fase_oct = 0.0
+	var fase_brillo = 0.0
 
 	for i in range(total):
-		var t_val = float(i) / float(total)
-		var freq = lerp(260.0, 420.0, t_val)
-		var env = sin(t_val * PI) * 0.35
-		fase += freq / stream.mix_rate
-		var muestra = sin(fase * TAU) * env
-		playback.push_frame(Vector2(muestra, muestra))
+		var t_sec = float(i) / stream.mix_rate
+		var ataque = minf(1.0, t_sec / 0.004)
+		var env = ataque * exp(-t_sec * 26.0)
+		var env_brillo = ataque * exp(-t_sec * 42.0)
+		fase_l += (base_freq - 2.0) / stream.mix_rate
+		fase_r += (base_freq + 2.0) / stream.mix_rate
+		fase_oct += (base_freq * 2.0) / stream.mix_rate
+		fase_brillo += (base_freq * 3.0) / stream.mix_rate
+		var brillo = sin(fase_oct * TAU) * 0.24 * env_brillo + sin(fase_brillo * TAU) * 0.10 * env_brillo
+		var m_l = (sin(fase_l * TAU) * 0.32 * env + brillo)
+		var m_r = (sin(fase_r * TAU) * 0.32 * env + brillo)
+		playback.push_frame(Vector2(m_l, m_r))
 
 	get_tree().create_timer(0.2).timeout.connect(player.queue_free)
+
+func tocar_sonido_arrastre(encajo: bool = false):
+	if not sonido_activo:
+		return
+	var player = AudioStreamPlayer.new()
+	var stream = AudioStreamGenerator.new()
+	stream.mix_rate = 44100.0
+	stream.buffer_length = 0.32 if encajo else 0.2
+	player.stream = stream
+	player.volume_db = -11.5 if encajo else -13.5
+	add_child(player)
+	player.play()
+
+	var playback = player.get_stream_playback() as AudioStreamGeneratorPlayback
+	var duracion = 0.26 if encajo else 0.14
+	var total = min(int(stream.mix_rate * duracion), playback.get_frames_available())
+	var pitch = randf_range(0.95, 1.05)
+
+	if encajo:
+		# Destello doble de estrellita (twinkle cósmico al encajar)
+		var notas = [1046.50 * pitch, 1567.98 * pitch, 2093.00 * pitch]
+		var inicios = [0.0, 0.045, 0.095]
+		var fases = [0.0, 0.0, 0.0]
+		var fases_oct = [0.0, 0.0, 0.0]
+		for i in range(total):
+			var t_sec = float(i) / stream.mix_rate
+			var m_l = 0.0
+			var m_r = 0.0
+			for n in range(notas.size()):
+				var dt = t_sec - inicios[n]
+				if dt < 0.0:
+					continue
+				var ataque = minf(1.0, dt / 0.004)
+				var env = ataque * exp(-dt * 14.0)
+				var freq: float = notas[n]
+				fases[n] += freq / stream.mix_rate
+				fases_oct[n] += (freq * 2.0) / stream.mix_rate
+				var onda = (sin(fases[n] * TAU) * 0.24 + sin(fases_oct[n] * TAU) * 0.10) * env
+				var pan = -0.25 + 0.25 * float(n)
+				m_l += onda * (1.0 - maxf(0.0, pan))
+				m_r += onda * (1.0 + minf(0.0, pan))
+			playback.push_frame(Vector2(m_l, m_r))
+	else:
+		# Deslizamiento suave tipo polvo de estrellas
+		var f0 = 659.25 * pitch
+		var f1 = 987.77 * pitch
+		var fase_l = 0.0
+		var fase_r = 0.0
+		var fase_brillo = 0.0
+		for i in range(total):
+			var t_sec = float(i) / stream.mix_rate
+			var t_val = float(i) / float(total)
+			var freq = lerp(f0, f1, t_val * t_val)
+			var ataque = minf(1.0, t_sec / 0.008)
+			var env = ataque * exp(-t_sec * 20.0)
+			fase_l += (freq - 1.8) / stream.mix_rate
+			fase_r += (freq + 1.8) / stream.mix_rate
+			fase_brillo += (freq * 2.0) / stream.mix_rate
+			var brillo = sin(fase_brillo * TAU) * 0.12 * env
+			var m_l = sin(fase_l * TAU) * 0.26 * env + brillo
+			var m_r = sin(fase_r * TAU) * 0.26 * env + brillo
+			playback.push_frame(Vector2(m_l, m_r))
+
+	get_tree().create_timer(0.36 if encajo else 0.24).timeout.connect(player.queue_free)
 
 func tocar_sonido_victoria():
 	if not sonido_activo:
@@ -1585,44 +1802,87 @@ func tocar_sonido_victoria():
 	var player = AudioStreamPlayer.new()
 	var stream = AudioStreamGenerator.new()
 	stream.mix_rate = 44100.0
-	stream.buffer_length = 1.2
+	stream.buffer_length = 1.5
 	player.stream = stream
-	player.volume_db = -8.0
+	player.volume_db = -9.0
 	add_child(player)
 	player.play()
 
 	var playback = player.get_stream_playback() as AudioStreamGeneratorPlayback
-	var notas = [523.25, 659.25, 783.99, 1046.50]
-	var muestras_nota = int(stream.mix_rate * 0.12)
-	var total = min(int(stream.mix_rate * 1.0), playback.get_frames_available())
-	var fase = 0.0
+	# Cascada cósmica polifónica (celesta/estrellitas en acorde Maj9)
+	var notas = [523.25, 659.25, 783.99, 987.77, 1046.50, 1318.51, 1567.98, 2093.00]
+	var paso = 0.075
+	var duracion = 1.35
+	var total = min(int(stream.mix_rate * duracion), playback.get_frames_available())
+	var fases = []
+	var fases_oct = []
+	for _n in notas:
+		fases.append(0.0)
+		fases_oct.append(0.0)
 
 	for i in range(total):
-		var idx = min(int(i / muestras_nota), notas.size() - 1)
-		var freq = notas[idx]
-		var t_nota = float(i - idx * muestras_nota) / stream.mix_rate
-		var env = exp(-t_nota * (5.0 if idx < notas.size() - 1 else 3.0))
-		fase += freq / stream.mix_rate
-		var muestra = sin(fase * TAU) * env * 0.4
-		playback.push_frame(Vector2(muestra, muestra))
+		var t_sec = float(i) / stream.mix_rate
+		var m_l = 0.0
+		var m_r = 0.0
+		for idx in range(notas.size()):
+			var dt = t_sec - float(idx) * paso
+			if dt < 0.0:
+				continue
+			var ataque = minf(1.0, dt / 0.006)
+			var decaimiento = 3.2 if idx >= notas.size() - 2 else 5.2
+			var env = ataque * exp(-dt * decaimiento)
+			var freq: float = notas[idx]
+			fases[idx] += freq / stream.mix_rate
+			fases_oct[idx] += (freq * 2.0) / stream.mix_rate
+			var shimmer = 1.0 + 0.06 * sin(dt * 18.0)
+			var onda = (sin(fases[idx] * TAU) * 0.16 + sin(fases_oct[idx] * TAU) * 0.065) * env * shimmer
+			var pan = lerp(-0.35, 0.35, float(idx) / float(notas.size() - 1))
+			m_l += onda * (1.0 - maxf(0.0, pan))
+			m_r += onda * (1.0 + minf(0.0, pan))
+		playback.push_frame(Vector2(clampf(m_l, -0.9, 0.9), clampf(m_r, -0.9, 0.9)))
 
-	get_tree().create_timer(1.3).timeout.connect(player.queue_free)
+	get_tree().create_timer(1.55).timeout.connect(player.queue_free)
 
 func guardar_progreso():
 	var config = ConfigFile.new()
+	config.set_value("juego", "version", 2)
 	config.set_value("juego", "completados", completados.keys())
 	config.set_value("juego", "idioma", idioma)
-	config.save(RUTA_GUARDADO)
+	config.set_value("juego", "sonido", sonido_activo)
+	config.set_value("juego", "mejores", mejores_movs)
+
+	var ruta_tmp = RUTA_GUARDADO + ".tmp"
+	if config.save(ruta_tmp) != OK:
+		return
+	var abs_dest = ProjectSettings.globalize_path(RUTA_GUARDADO)
+	var abs_tmp = ProjectSettings.globalize_path(ruta_tmp)
+	var abs_bak = ProjectSettings.globalize_path(RUTA_GUARDADO + ".bak")
+	if FileAccess.file_exists(RUTA_GUARDADO):
+		DirAccess.rename_absolute(abs_dest, abs_bak)
+	DirAccess.rename_absolute(abs_tmp, abs_dest)
 
 func cargar_progreso():
 	var config = ConfigFile.new()
-	if config.load(RUTA_GUARDADO) == OK:
-		var lista = config.get_value("juego", "completados", [])
-		completados.clear()
-		for i in lista:
-			completados[int(i)] = true
-		var lang = config.get_value("juego", "idioma", "es")
-		idioma = lang if TEXTOS.has(lang) else "es"
+	var cargado = false
+	for ruta in [RUTA_GUARDADO, RUTA_GUARDADO + ".bak"]:
+		if FileAccess.file_exists(ruta) and config.load(ruta) == OK:
+			cargado = true
+			break
+	if not cargado:
+		return
+
+	var lista = config.get_value("juego", "completados", [])
+	completados.clear()
+	for i in lista:
+		completados[int(i)] = true
+	var lang = config.get_value("juego", "idioma", "es")
+	idioma = lang if TEXTOS.has(lang) else "es"
+	sonido_activo = bool(config.get_value("juego", "sonido", true))
+	mejores_movs.clear()
+	var guardados = config.get_value("juego", "mejores", {})
+	if guardados is Dictionary:
+		for k in guardados:
+			mejores_movs[int(k)] = int(guardados[k])
 
 func _al_presionar_vista():
 	if won or mostrando_vista or not is_instance_valid(imagen_completa):
@@ -1708,5 +1968,3 @@ func lanzar_brillos_victoria():
 		tw_esc.tween_property(estrella, "scale", Vector2.ONE * escala_final, duracion * 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw_esc.tween_property(estrella, "modulate:a", 0.0, duracion * 0.5).set_delay(duracion * 0.25)
 		tw_esc.tween_callback(estrella.queue_free)
-
-	print("Brillos creados correctamente")
